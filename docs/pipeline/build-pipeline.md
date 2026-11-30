@@ -44,7 +44,7 @@ For `novatalks.core`, linting is targeted by build target:
 
 ## Dockerfile selection
 
-Based on `build_target` when present, otherwise `github.ref_name`:
+Based on `build_target` when present, otherwise `github.ref_name`. The `novatalks.core` targets match the tag **exactly**: `build-ai-agent-worker-2` is not `build-ai-agent-worker`, falls through to `docker/server.Dockerfile`, which core does not have, and fails.
 
 | Target | Dockerfile | Image suffix |
 | --- | --- | --- |
@@ -53,6 +53,7 @@ Based on `build_target` when present, otherwise `github.ref_name`:
 | `build-restore-historical` | `docker/restore-historical.Dockerfile` | `_restore-historical` |
 | `build-message-source-id` | `docker/message-source-id.Dockerfile` | `_migrate-message-source-id` |
 | `build-ai-token-envelope` | `docker/ai-token-envelope.Dockerfile` | `_ai-token-envelope` |
+| `build-ai-agent-worker` | `docker/ai-agent-worker.Dockerfile` | `_ai-agent-worker` |
 | `build` / default | `docker/server.Dockerfile` | none |
 | any target, on `novatalks.flowrunner` | `Dockerfile` (repository root — it has no `docker/` directory) | none |
 | `build-<process>[-…]`, on `novatalks.rag` — one tag per microservice; the process list is the checkout's own `docker/*.Dockerfile`, so a new process needs no nova.ci change, and the longest matching name wins | `docker/<process>.Dockerfile` | `_<process>` |
