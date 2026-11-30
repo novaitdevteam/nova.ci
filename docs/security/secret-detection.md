@@ -17,9 +17,8 @@ no Gitleaks configuration and no scanning workflow of their own.
 | Push to the repository's **default** branch, or to `main` / `master` / `development` | the commits the push adds, `before..after` |
 | Anything else — tag pushes, feature-branch pushes, `workflow_dispatch` | nothing; tags point at commits a pull request already scanned |
 
-Draft pull requests are scanned too, unlike the build jobs. The runner is already
-provisioned by then, and a secret pushed to a draft is exactly the one that gets
-forgotten.
+Draft pull requests are scanned too, like the lint and unit jobs. A secret pushed to a
+draft is exactly the one that gets forgotten.
 
 **The scan is scoped to the commits a change adds — never to full history.** That is
 what makes it safe to make mandatory on day one: a credential already sitting in a
