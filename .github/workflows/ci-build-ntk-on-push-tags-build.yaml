@@ -507,6 +507,11 @@ jobs:
             echo "DOCKERFILE_PATH=./docker/ai-token-envelope.Dockerfile" >> "$GITHUB_ENV"
             echo "IMAGE_SUFFIX=_ai-token-envelope" >> "$GITHUB_ENV"
             echo "IMAGE_SUFFIX=_ai-token-envelope" >> "$GITHUB_OUTPUT"
+          elif [[ "$BUILD_TARGET" == "build-ai-agent-worker" ]]; then
+            # Long-running AI agent queue worker (novatalks.core NC2-3212).
+            echo "DOCKERFILE_PATH=./docker/ai-agent-worker.Dockerfile" >> "$GITHUB_ENV"
+            echo "IMAGE_SUFFIX=_ai-agent-worker" >> "$GITHUB_ENV"
+            echo "IMAGE_SUFFIX=_ai-agent-worker" >> "$GITHUB_OUTPUT"
           elif [[ "$REPO_NAME" == "novatalks.rag" ]]; then
             # One image per process, each built by its own tag: build-<process>[-…] picks
             # docker/<process>.Dockerfile, read from the checkout, so a new process needs
