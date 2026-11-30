@@ -47,5 +47,5 @@
   </g>
 
   <text x="40" y="278" font-family="ui-monospace,SFMono-Regular,Menlo,monospace"
-        font-size="18" fill="#6E7A87">a non-draft pull request needs no tag — it runs lint and unit tests only, never a build</text>
+        font-size="18" fill="#6E7A87">a pull request, drafts included, needs no tag — it runs lint and unit tests only, never a build</text>
 </svg>
