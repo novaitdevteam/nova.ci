@@ -138,7 +138,7 @@ indicator is worse than none — do not fill one in to "finish" that arm.
 **DAST baseline scope is three browser-surface repositories** — `novatalks.ui` (Vue SPA, port
 8000, `/livez`), `novatalks.core` (dashboard, 3000, `/livez`, `needs-db`) and `nova.botflow`
 (Node-RED editor, 1880, `/`, `needs-db`) — gated on `github.event.repository.name` like the
-`postgres:17.9-trixie` and R2 exceptions. The ZAP baseline is a browser tool: it spiders HTML
+`postgres:17.9-trixie` exception. The ZAP baseline is a browser tool: it spiders HTML
 and checks header/cookie hygiene, so it only earns its keep where there is a browser surface
 to spider. A `Resolve DAST target` step (the same house pattern as `Resolve scan policy` in
 `trivy-scan`) resolves port, health path, `needs-db`, `needs-nats` and `extra-env` per
