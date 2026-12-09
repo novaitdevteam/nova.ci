@@ -452,8 +452,7 @@ surface serves anything, and `MulterConfigService.createMulterOptions()` `getOrT
 the five S3 keys at module registration regardless of which surface is ever scanned.
 They cannot simply join `DT_EXTRA_ENV`, though: `dast/scan.sh` applies `extra-env` with
 `-e` *after* `--env-file`, so on the build workflow's own path — where the real
-`.env.example` (including the real S3 config the [`novatalks.core`-scoped R2/S3
-exception](../../.claude/rules/novatalks-core-exceptions.md) documents) *is* seeded — it would override a value that is
+`.env.example` (including its real S3 config) *is* seeded — it would override a value that is
 already correct there, and change a scan that already works
 (`WARN-NEW: 2, PASS: 65`). A second field, `unseeded-env` (`DT_UNSEEDED_ENV` in
 `targets.sh`, `DAST_UNSEEDED_ENV` in `scan.sh`), is folded into `DAST_EXTRA_ENV` only
@@ -614,8 +613,7 @@ reasons, but only from `ci-dast-pentest.yaml` — the build workflow's own brows
 already gets real values from the product repository's real `.env.example`. They cannot
 live in this arm's `extra-env`: `dast/scan.sh` applies `extra-env` with `-e` *after*
 `--env-file`, so on the build workflow's path it would override a value the real
-`.env.example` already got right, including the real S3 config the `novatalks.core`-
-scoped R2/S3 exception in [`.claude/rules/novatalks-core-exceptions.md`](../../.claude/rules/novatalks-core-exceptions.md) documents. They live instead in a second field,
+`.env.example` already got right, including its real S3 config. They live instead in a second field,
 `unseeded-env` (`DT_UNSEEDED_ENV` in `targets.sh`), that `dast/scan.sh` folds into
 `DAST_EXTRA_ENV` only inside the branch where it has already determined nothing was
 seeded (`target-repository` disagrees with `GITHUB_WORKSPACE` — see [Which repository is
@@ -998,7 +996,7 @@ so every build it follows already has a release, feature branches included.
 
 **DAST covers three browser-surface repositories**, gated on
 `github.event.repository.name`, the same repository-scoped-exception pattern already
-used for the [integration Postgres image](../testing/tests.md) and R2 file storage:
+used for the [integration suite's Postgres image](../testing/tests.md):
 
 | repository | port | health path | needs-db | needs-nats | extra-env |
 | --- | --- | --- | --- | --- | --- |

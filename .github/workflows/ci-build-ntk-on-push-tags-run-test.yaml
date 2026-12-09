@@ -261,7 +261,7 @@ jobs:
           set -euo pipefail
           docker exec -i -e PGPASSWORD="$DATABASE_PASSWORD" nova-pg \
             psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U "$DATABASE_USERNAME" -d rag < docker/init-db.sql
-          docker rm -f nova-minio >/dev/null 2>&1 || true
+          docker rm -f nova-minio nova-s3 >/dev/null 2>&1 || true
           docker run -d --name nova-minio -p 9000:9000 \
             -e MINIO_ROOT_USER=rag -e MINIO_ROOT_PASSWORD=rag-test-secret \
             cgr.dev/chainguard/minio@sha256:3c60a2a8c4d33409a9bc7a623a7fcbfb4605adc3d89422d2f53b3f673a6e5597 server /data
@@ -282,25 +282,47 @@ jobs:
             echo "RAG_TEST_FOUND_RAG_S3_TEST_PORT=9000"
           } >> "$GITHUB_ENV"
 
-      # novatalks.core integration tests exercise S3 (Cloudflare R2) file storage.
-      # Inject the R2 credentials for novatalks.core only, so other repos (e.g. engine)
-      # keep their default FILE_DRIVER and are unaffected. Secrets are passed via step env
-      # (not inline ${{ secrets }} in run) so they are masked and never rendered into the script.
-      - name: ⚙️ Configure S3 (Cloudflare R2) file storage
+      # novatalks.core: the services of its docker-compose.test.yml that Postgres and Redis
+      # above do not cover. S3Mock is its object storage since core's fix-integration-tests
+      # (75524f95; MinIO no longer publishes images);
+      # it creates test-bucket on start and accepts any credentials. Mailpit catches the
+      # system mail the agent, auth and system-mailer suites send and read back over its API
+      # (test/mail/mailpit.helper.ts hardcodes SMTP 1026 and API 8026). The AWS_S3_* values
+      # are test/setup-integration-env.ts's own pin, written out because that file only
+      # fills keys still unset and "Get Env From Example" has already set them to a real
+      # bucket. Both pinned by digest: S3Mock at the tag that commit pins, Mailpit (`latest` there)
+      # at the release that was current on 2026-12-09.
+      - name: 🗄️ Start S3Mock + Mailpit (novatalks.core)
         if: ${{ github.event.repository.name == 'novatalks.core' }}
-        env:
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
+          set -euo pipefail
+          docker rm -f nova-s3 nova-mail nova-minio >/dev/null 2>&1 || true
+          docker run -d --name nova-s3 -p 9000:9090 \
+            -e COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS=test-bucket \
+            adobe/s3mock:4.7.0@sha256:468ba0b0e87f20ad54fbb6085e98c143f5bd1e384a844fa12a58535b4e39d4aa
+          docker run -d --name nova-mail -p 1026:1025 -p 8026:8025 \
+            axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+          for url in http://127.0.0.1:9000/test-bucket http://127.0.0.1:8026/api/v1/info; do
+            ok=no
+            for _ in $(seq 1 30); do
+              if curl -fsS --max-time 5 -o /dev/null "$url"; then ok=yes; break; fi
+              sleep 2
+            done
+            if [ "$ok" != yes ]; then
+              docker logs --tail 40 nova-s3 || true
+              docker logs --tail 40 nova-mail || true
+              echo "::error::$url never answered"; exit 1
+            fi
+          done
           {
             echo "FILE_DRIVER=s3"
-            echo "AWS_S3_ENDPOINT=$R2_ENDPOINT"
-            echo "AWS_S3_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID"
-            echo "AWS_S3_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY"
-            echo "AWS_S3_BUCKET=$R2_BUCKET"
-            echo "AWS_S3_REGION=auto"
+            echo "AWS_S3_ENDPOINT=http://127.0.0.1:9000"
+            echo "AWS_S3_PUBLIC_URL=http://127.0.0.1:9000/test-bucket"
+            echo "AWS_S3_BUCKET=test-bucket"
+            echo "AWS_S3_DIALER_BUCKET=test-bucket"
+            echo "AWS_S3_REGION=us-east-1"
+            echo "AWS_S3_ACCESS_KEY_ID=minioadmin"
+            echo "AWS_S3_SECRET_ACCESS_KEY=minioadmin"
             echo "AWS_S3_FORCE_PATH_STYLE=true"
           } >> "$GITHUB_ENV"
 
@@ -378,7 +400,7 @@ jobs:
 
       - name: 🧹 Tear down containers
         if: always()
-        run: docker rm -f nova-pg nova-redis nova-minio >/dev/null 2>&1 || true
+        run: docker rm -f nova-pg nova-redis nova-minio nova-s3 nova-mail >/dev/null 2>&1 || true
 
   notify-telegram:
     permissions:
