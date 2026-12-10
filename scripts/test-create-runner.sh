@@ -202,6 +202,30 @@ check "waits at the small per-size cap of 2" \
     'runner_need=false
 runner_labels=small'
 
+# When the cx line is out of capacity the hcloud action creates the cpx twin
+# (cx33→cpx32, cx43→cpx42, cx53→cpx62); it must count toward the same size's cap.
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cpx32:starting) \
+SHIM_RUNNERS=$(runners) \
+check "a cpx fallback VM counts toward its size's cap" \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_need=false
+runner_labels=small'
+# The wait-queue summary names both types the size counts, or a queue full of cpx VMs
+# reads as "0 of cx33" to whoever opens it.
+if grep -q 'Required size: `small` (`cx33` or its fallback `cpx32`)' "$WORK/summary"; then
+    echo "ok   the wait-queue summary names the cpx twin"; pass=$((pass + 1))
+else
+    echo "FAIL the wait-queue summary names the cpx twin"; sed 's/^/     /' "$WORK/summary"; failed=$((failed + 1))
+fi
+
+# The large twin is cpx62 (16c/32G like cx53), not cpx52 (12c/24G).
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx53:running dev-00-gh-runner-b:cpx62:starting) \
+SHIM_RUNNERS=$(runners) \
+check "a cpx62 fallback VM counts toward the large cap" \
+    refs/tags/int-test-NC2-1 novatalks.core \
+    'runner_need=false
+runner_labels=large'
+
 # The medium pool is the scan pool and carries the parallel trivy/sast/dast/api fan-out
 # of two build targets at once, so its cap is 4 where the others are 2. Two mediums busy
 # used to mean "wait"; it must now mean "create".
