@@ -203,7 +203,7 @@ check "waits at the small per-size cap of 2" \
 runner_labels=small'
 
 # When the cx line is out of capacity the hcloud action creates the cpx twin
-# (cx33→cpx32, cx43→cpx42, cx53→cpx52); it must count toward the same size's cap.
+# (cx33→cpx32, cx43→cpx42, cx53→cpx62); it must count toward the same size's cap.
 SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cpx32:starting) \
 SHIM_RUNNERS=$(runners) \
 check "a cpx fallback VM counts toward its size's cap" \
