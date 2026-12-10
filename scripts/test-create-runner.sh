@@ -210,6 +210,13 @@ check "a cpx fallback VM counts toward its size's cap" \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
 runner_labels=small'
+# The wait-queue summary names both types the size counts, or a queue full of cpx VMs
+# reads as "0 of cx33" to whoever opens it.
+if grep -q 'Required size: `small` (`cx33` or its fallback `cpx32`)' "$WORK/summary"; then
+    echo "ok   the wait-queue summary names the cpx twin"; pass=$((pass + 1))
+else
+    echo "FAIL the wait-queue summary names the cpx twin"; sed 's/^/     /' "$WORK/summary"; failed=$((failed + 1))
+fi
 
 # The large twin is cpx62 (16c/32G like cx53), not cpx52 (12c/24G).
 SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx53:running dev-00-gh-runner-b:cpx62:starting) \

@@ -240,7 +240,7 @@ wait_queue() {
         echo "### Runner wait queue"
         echo ""
         echo "- Reason: $reason"
-        echo "- Required size: \`$REQUIRED_SIZE\` (\`$REQUIRED_TYPE\`)"
+        echo "- Required size: \`$REQUIRED_SIZE\` (\`$REQUIRED_TYPE\` or its fallback \`$FALLBACK_TYPE\`)"
         echo "- Active \`$REQUIRED_SIZE\` runner VMs: $TOTAL_SIZE"
         echo "- Total \`dev-00-gh-runner-*\` servers (any status/size): $TOTAL_ALL (cap $MAX_TOTAL_RUNNERS)"
     } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
