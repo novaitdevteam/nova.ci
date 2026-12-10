@@ -31,6 +31,7 @@ Loaded when Claude Code reads a matching file; Codex and humans read it from the
 
 - Keep unit tests advisory and sequential after lint (`needs: [linter]`, `if: !cancelled()`) — one build occupies one runner.
 - Keep `build-image` ungated on lint and unit results.
+- Keep the step `timeout-minutes` on `Install deps…`, `Run lint`, `Run unit tests` and `Build and push`. Without them, unit tests hung 6 h (run 46978915950) and 4.8 h (run 47211181828) while `build-image` waited. They stay on the step, so a timeout reds the job (❌) rather than cancelling it, and none is ever traded for `continue-on-error`.
 - Do **not** add `continue-on-error` to `unit-test` or `integration-tests`. The job must still report red when tests fail. (Their `Save Artifact` step carries it, and that is fine: a full artifact quota is not a test result.)
 - The test routes (`int-test`/`unit-test`/`full-test`) serve `novatalks.core` and `novatalks.rag`. rag's integration job matches what its tests hardcode (`test/support/test-env.ts`): pgvector with `--shm-size=1g`, database `rag`, its own `docker/init-db.sql`, MinIO `rag`/`rag-test-secret` with bucket `rag-kb` (Chainguard `minio`/`minio-client` by digest — `minio/minio` no longer pulls from Docker Hub or quay), and the three `RAG_TEST_FOUND_*_PORT` presets so the tests never call `docker compose`. Its unit job runs `npm test` (no `test:unit`).
 - Keep the unit gate backward-compatible: repos without a test plan resolve to a no-op success, reported as `⏭️ n/a`, never `✅`.
