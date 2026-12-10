@@ -211,6 +211,14 @@ check "a cpx fallback VM counts toward its size's cap" \
     'runner_need=false
 runner_labels=small'
 
+# The large twin is cpx62 (16c/32G like cx53), not cpx52 (12c/24G).
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx53:running dev-00-gh-runner-b:cpx62:starting) \
+SHIM_RUNNERS=$(runners) \
+check "a cpx62 fallback VM counts toward the large cap" \
+    refs/tags/int-test-NC2-1 novatalks.core \
+    'runner_need=false
+runner_labels=large'
+
 # The medium pool is the scan pool and carries the parallel trivy/sast/dast/api fan-out
 # of two build targets at once, so its cap is 4 where the others are 2. Two mediums busy
 # used to mean "wait"; it must now mean "create".

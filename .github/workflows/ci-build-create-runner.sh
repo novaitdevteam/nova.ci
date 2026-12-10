@@ -112,7 +112,7 @@ fi
 case "$REQUIRED_SIZE" in
     small|e2e-small) REQUIRED_TYPE=cx33 FALLBACK_TYPE=cpx32 ;;
     medium|e2e-medium) REQUIRED_TYPE=cx43 FALLBACK_TYPE=cpx42 ;;
-    large) REQUIRED_TYPE=cx53 FALLBACK_TYPE=cpx52 ;;
+    large) REQUIRED_TYPE=cx53 FALLBACK_TYPE=cpx62 ;;
     *) echo "::error::Unknown runner size: $REQUIRED_SIZE" >&2; exit 1 ;;
 esac
 
