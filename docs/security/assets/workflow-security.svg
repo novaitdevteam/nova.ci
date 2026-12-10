@@ -2,7 +2,7 @@
      width="1200" height="530" viewBox="0 0 1200 530"
      role="img" aria-labelledby="wsTitle wsDesc">
   <title id="wsTitle">Four zizmor audits held at zero, and a token ceiling on every job</title>
-  <desc id="wsDesc">scripts/validate.sh fails on any zizmor finding of four kinds: template-injection, a template expression expanded into run: that executes whoever controls the value, fixed by passing it through env:; unpinned-uses, a tag that can be moved, fixed by pinning a commit SHA that Dependabot moves; excessive-permissions, a job without a permissions block that inherits the write-all default, fixed by an explicit block; and artipacked, a checkout that leaves its token in .git/config, fixed by persist-credentials: false. Below, the token ceiling: the product caller runs on the write-all default, the switcher's call jobs narrow it to contents: write plus packages: write where an image goes to GHCR, and lint and unit tests run with contents: read. A job may narrow its ceiling, never widen it; GitHub rejects the run before it starts.</desc>
+  <desc id="wsDesc">scripts/validate.sh fails on any zizmor finding of four kinds: template-injection, a template expression expanded into run: that executes whoever controls the value, fixed by passing it through env:; unpinned-uses, a tag that can be moved, fixed by pinning a commit SHA that Dependabot moves; excessive-permissions, a job without a permissions block that inherits the write-all default, fixed by an explicit block; and artipacked, a checkout that leaves its token in .git/config, fixed by persist-credentials: false. Below, the token ceiling: the product caller runs on the write-all default, the switcher's call jobs narrow it to contents: write plus packages: write where an image goes to GHCR, and the lint-and-unit job runs with contents: read. A job may narrow its ceiling, never widen it; GitHub rejects the run before it starts.</desc>
 
   <rect width="1200" height="530" rx="20" fill="#0B0E11"/>
 
@@ -37,7 +37,7 @@
     <text x="434" y="427" font-size="19" fill="#F4F6F8">switcher call-* job</text>
     <text x="434" y="456" font-size="18" fill="#9AA6B2">contents: write (+packages)</text>
     <rect x="850" y="394" width="310" height="80" rx="10" fill="#161B20" stroke="#3FB950" stroke-width="1.5"/>
-    <text x="874" y="427" font-size="19" fill="#F4F6F8">lint · unit-test</text>
+    <text x="874" y="427" font-size="19" fill="#F4F6F8">lint-and-unit</text>
     <text x="874" y="456" font-size="18" fill="#9AA6B2">contents: read</text>
     <line x1="376" y1="434" x2="400" y2="434" stroke="#6E7A87" stroke-width="2"/>
     <path d="M398 428 L406 434 L398 440 Z" fill="#6E7A87"/>

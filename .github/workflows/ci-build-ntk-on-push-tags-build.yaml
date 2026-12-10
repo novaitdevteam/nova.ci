@@ -22,18 +22,27 @@ on:
         default: "warn-only"
 
 jobs:
-  linter:
+  lint-and-unit:
     permissions:
       contents: read
-    name: Linter
+    name: Lint and Unit Tests
     runs-on: ${{ inputs.runner_labels  || 'self-hosted' }}
+    # One job, not two: one runner slot, one checkout and one install per pipeline. A
+    # separate unit-test job queued again for a runner after lint finished, and under
+    # contention another pipeline took that runner first. Both halves stay advisory and
+    # keep their own status: the unit steps run even when lint failed, and the end step
+    # reads step outcomes, not job.status.
     outputs:
-      LINTER_CHECK: ${{ steps.linter_res.outputs.LINTER_CHECK }}
+      LINTER_CHECK: ${{ steps.gate_res.outputs.LINTER_CHECK }}
+      UNIT_CHECK: ${{ steps.gate_res.outputs.UNIT_CHECK }}
     steps:
       - name: Checkout
+        # Check out the commit SHA, not the trigger ref: a tag-triggered build deletes
+        # its tag in build-image.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Resolve lint plan
         id: lint_plan
@@ -147,85 +156,6 @@ jobs:
           set_output strategy "$strategy"
           echo "Selected lint strategy: $strategy"
 
-      - name: 💿 Setup Node.js with npm cache
-        if: ${{ steps.lint_plan.outputs.node_cache == 'npm' }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: ${{ steps.lint_plan.outputs.cache_dependency_path }}
-
-      - name: 💿 Setup Node.js
-        if: ${{ steps.lint_plan.outputs.node_cache != 'npm' }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Prepare lint toolchain
-        env:
-          PLAN_COMMAND: ${{ steps.lint_plan.outputs.bootstrap_command }}
-        if: ${{ steps.lint_plan.outputs.bootstrap_command != '' }}
-        run: |
-          eval "$PLAN_COMMAND"
-
-      - name: Install deps for lint
-        timeout-minutes: 15
-        env:
-          PLAN_COMMAND: ${{ steps.lint_plan.outputs.install_command }}
-        if: ${{ steps.lint_plan.outputs.install_command != '' }}
-        run: |
-          eval "$PLAN_COMMAND"
-
-      - name: Run lint
-        timeout-minutes: 20
-        id: linter
-        if: ${{ steps.lint_plan.outputs.lint_command != '' }}
-        env:
-          PLAN_COMMAND: ${{ steps.lint_plan.outputs.lint_command }}
-          NODE_OPTIONS: ${{ steps.lint_plan.outputs.node_options }}
-        run: |
-          eval "$PLAN_COMMAND"
-
-      # ======== end ========
-      - name: End Linter Step
-        if: always()
-        id: linter_res
-        env:
-          JOB_STATUS: ${{ job.status }}
-          LINT_COMMAND: ${{ steps.lint_plan.outputs.lint_command }}
-        run: |
-          if [[ "$JOB_STATUS" != "success" ]]; then
-            echo "LINTER_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
-          elif [[ -z "$LINT_COMMAND" ]]; then
-            # No lint plan for this repository: the job is a no-op success. Report it as
-            # "not configured" so the notifier does not claim the code was linted --
-            # same rule as the unit gate's n/a below.
-            echo "LINTER_CHECK=⏭️ n/a (no lint configured)" | tee -a "$GITHUB_OUTPUT"
-          else
-            echo "LINTER_CHECK=✅" | tee -a "$GITHUB_OUTPUT"
-          fi
-
-  unit-test:
-    permissions:
-      contents: read
-    name: Unit Tests
-    runs-on: ${{ inputs.runner_labels  || 'self-hosted' }}
-    # Sequential after lint so a run occupies one runner at a time, not two.
-    # Advisory: runs even when lint fails, and its own result does not block the build.
-    needs: [linter]
-    if: ${{ !cancelled() }}
-    outputs:
-      UNIT_CHECK: ${{ steps.unit_res.outputs.UNIT_CHECK }}
-    steps:
-      - name: Checkout
-        # Check out the commit SHA, not the trigger ref: a tag-triggered build deletes
-        # the tag in build-image, which runs in parallel with this gate.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-
       - name: Resolve test plan
         id: test_plan
         env:
@@ -293,38 +223,78 @@ jobs:
           echo "Selected unit test command: ${selected_unit_cmd:-(none)}"
 
       - name: 💿 Setup Node.js with npm cache
-        if: ${{ steps.test_plan.outputs.node_cache == 'npm' }}
+        if: ${{ steps.lint_plan.outputs.node_cache == 'npm' || steps.test_plan.outputs.node_cache == 'npm' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: ${{ steps.test_plan.outputs.cache_dependency_path }}
+          cache-dependency-path: ${{ steps.lint_plan.outputs.cache_dependency_path || steps.test_plan.outputs.cache_dependency_path }}
 
       - name: 💿 Setup Node.js
-        if: ${{ steps.test_plan.outputs.node_cache != 'npm' }}
+        if: ${{ steps.lint_plan.outputs.node_cache != 'npm' && steps.test_plan.outputs.node_cache != 'npm' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
           package-manager-cache: false
 
+      - name: Prepare lint toolchain
+        env:
+          PLAN_COMMAND: ${{ steps.lint_plan.outputs.bootstrap_command }}
+        if: ${{ steps.lint_plan.outputs.bootstrap_command != '' }}
+        run: |
+          eval "$PLAN_COMMAND"
+
+      - name: Install deps for lint
+        timeout-minutes: 15
+        id: lint_install
+        env:
+          PLAN_COMMAND: ${{ steps.lint_plan.outputs.install_command }}
+        if: ${{ steps.lint_plan.outputs.install_command != '' }}
+        run: |
+          eval "$PLAN_COMMAND"
+
+      - name: Run lint
+        timeout-minutes: 20
+        id: linter
+        if: ${{ steps.lint_plan.outputs.lint_command != '' }}
+        env:
+          PLAN_COMMAND: ${{ steps.lint_plan.outputs.lint_command }}
+          NODE_OPTIONS: ${{ steps.lint_plan.outputs.node_options }}
+        run: |
+          eval "$PLAN_COMMAND"
+
+      # The unit half runs whatever lint did (!cancelled()). It reuses lint's install when
+      # both plans name the same command and that install succeeded (core, botflow, rag:
+      # npm ci), and installs on its own otherwise (flowrunner's prisma generate, or a
+      # lint install that failed).
       - name: Install deps for unit tests
         timeout-minutes: 15
+        id: unit_install
         env:
           PLAN_COMMAND: ${{ steps.test_plan.outputs.install_command }}
-        if: ${{ steps.test_plan.outputs.unit_test_command != '' && steps.test_plan.outputs.install_command != '' }}
+        if: >-
+          ${{ !cancelled() && steps.test_plan.outputs.unit_test_command != ''
+          && steps.test_plan.outputs.install_command != ''
+          && !(steps.test_plan.outputs.install_command == steps.lint_plan.outputs.install_command
+               && steps.lint_install.outcome == 'success') }}
         run: |
           eval "$PLAN_COMMAND"
 
       - name: Run unit tests
         timeout-minutes: 45
         id: unit
-        if: ${{ steps.test_plan.outputs.unit_test_command != '' }}
+        # Not on top of a failed install (red already: this step then reads skipped). The
+        # install is only skipped when lint's identical install succeeded or there is none.
+        if: >-
+          ${{ !cancelled() && steps.test_plan.outputs.unit_test_command != ''
+          && steps.unit_install.outcome != 'failure' }}
         env:
           PLAN_COMMAND: ${{ steps.test_plan.outputs.unit_test_command }}
           NODE_OPTIONS: ${{ steps.test_plan.outputs.node_options }}
         run: |
           set -o pipefail
           eval "$PLAN_COMMAND" 2>&1 | tee results.txt
+
 
       # Surface pass/fail counts in the Actions/Checks UI (incl. on PRs, where there is
       # no notifier). Runs even on failure so the counts of failed tests are visible.
@@ -343,21 +313,40 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # ======== end ========
-      - name: End Unit Step
+      # Each half from its own steps' outcomes. A plan step that did not succeed is red,
+      # never n/a: its empty command would otherwise read as "not configured".
+      - name: End Lint and Unit Step
         if: always()
-        id: unit_res
+        id: gate_res
         env:
-          JOB_STATUS: ${{ job.status }}
+          LINT_PLAN_OUTCOME: ${{ steps.lint_plan.outcome }}
+          LINT_COMMAND: ${{ steps.lint_plan.outputs.lint_command }}
+          LINT_OUTCOME: ${{ steps.linter.outcome }}
+          TEST_PLAN_OUTCOME: ${{ steps.test_plan.outcome }}
           UNIT_TEST_COMMAND: ${{ steps.test_plan.outputs.unit_test_command }}
+          UNIT_OUTCOME: ${{ steps.unit.outcome }}
         run: |
-          if [[ "$JOB_STATUS" != "success" ]]; then
+          if [[ "$LINT_PLAN_OUTCOME" != "success" ]]; then
+            echo "LINTER_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
+          elif [[ -z "$LINT_COMMAND" ]]; then
+            # No lint plan for this repository. Report it as "not configured" so the
+            # notifier does not claim the code was linted.
+            echo "LINTER_CHECK=⏭️ n/a (no lint configured)" | tee -a "$GITHUB_OUTPUT"
+          elif [[ "$LINT_OUTCOME" == "success" ]]; then
+            echo "LINTER_CHECK=✅" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "LINTER_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
+          fi
+          if [[ "$TEST_PLAN_OUTCOME" != "success" ]]; then
             echo "UNIT_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
           elif [[ -z "$UNIT_TEST_COMMAND" ]]; then
-            # No unit test plan for this repo/target: the gate is a no-op success.
-            # Report it as "not configured" so the notifier does not claim tests passed.
+            # No unit test plan for this repo/target. Report it as "not configured" so the
+            # notifier does not claim tests passed.
             echo "UNIT_CHECK=⏭️ n/a (no unit tests configured)" | tee -a "$GITHUB_OUTPUT"
-          else
+          elif [[ "$UNIT_OUTCOME" == "success" ]]; then
             echo "UNIT_CHECK=✅" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo "UNIT_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
           fi
 
   build-image:
@@ -367,7 +356,7 @@ jobs:
     name: Build Image
     runs-on: ${{ inputs.runner_labels  || 'self-hosted' }}
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
-    needs: [linter, unit-test]
+    needs: [lint-and-unit]
     outputs:
       REP_NAME: ${{ steps.prep.outputs.REP_NAME }}
       SHORT_SHA: ${{ steps.prep.outputs.SHORT_SHA }}
@@ -1335,7 +1324,7 @@ jobs:
     name: Notifier
     runs-on: ${{ inputs.runner_labels  || 'self-hosted' }}
     if: ${{ always() && github.event_name != 'pull_request' }}
-    needs: [build-image, linter, trivy-scan, unit-test, sast-scan, deps-scan, dast-scan, api-scan]
+    needs: [build-image, lint-and-unit, trivy-scan, sast-scan, deps-scan, dast-scan, api-scan]
     steps:
       - name: Compose Trivy line
         id: trivy_line
@@ -1499,8 +1488,8 @@ jobs:
 
             🔵 Image Name: ${{ needs.build-image.outputs.RELEASE }}_${{ needs.build-image.outputs.SHORT_REF_NAME }}${{ needs.build-image.outputs.IMAGE_SUFFIX }}_${{ needs.build-image.outputs.SHORT_SHA }}
 
-            ESLinter Check Status: ${{ needs.linter.outputs.LINTER_CHECK }}
-            Unit Tests Status: ${{ needs.unit-test.outputs.UNIT_CHECK }}
+            ESLinter Check Status: ${{ needs.lint-and-unit.outputs.LINTER_CHECK }}
+            Unit Tests Status: ${{ needs.lint-and-unit.outputs.UNIT_CHECK }}
 
             ${{ steps.trivy_line.outputs.value }}
 
@@ -1519,8 +1508,8 @@ jobs:
 
             ❌Build Failed
 
-            ESLinter Check Status: ${{ needs.linter.outputs.LINTER_CHECK }}
-            Unit Tests Status: ${{ needs.unit-test.outputs.UNIT_CHECK }}
+            ESLinter Check Status: ${{ needs.lint-and-unit.outputs.LINTER_CHECK }}
+            Unit Tests Status: ${{ needs.lint-and-unit.outputs.UNIT_CHECK }}
 
             🔗 See Details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             Repository: ${{ github.repository }}

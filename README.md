@@ -41,10 +41,10 @@ Opening a pull request — drafts included — runs lint and unit tests only: no
 ## How it works
 
 <p align="center">
-  <img src="docs/pipeline/assets/pipeline.gif" width="100%" alt="linter then unit-test run sequentially on every event including pull requests; build-image, trivy-scan and notify run only on push and tag events" />
+  <img src="docs/pipeline/assets/pipeline.gif" width="100%" alt="one lint-and-unit job runs lint, then unit tests, on every event including pull requests; build-image and the scan jobs run only on push and tag events" />
 </p>
 
-`linter` and `unit-test` run sequentially on one runner for every event, pull requests included. Both are advisory — they report red but never block the build. Everything to the right of the dashed line (`build-image`, `trivy-scan`, `notify`) is gated on `github.event_name != 'pull_request'`.
+`lint-and-unit` runs lint, then unit tests, in one job for every event, pull requests included. Both halves are advisory — they report red but never block the build. Everything to the right of the dashed line (`build-image`, `trivy-scan`, `notify`) is gated on `github.event_name != 'pull_request'`.
 
 → **[Build pipeline](docs/pipeline/build-pipeline.md)** · **[Tests](docs/testing/tests.md)** · **[Container scanning](docs/security/container-scanning.md)**
 

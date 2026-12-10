@@ -1,7 +1,7 @@
 # Build pipeline
 
 <p align="center">
-  <img src="assets/pipeline.gif" width="100%" alt="linter then unit-test run sequentially on every event including pull requests; build-image, trivy-scan and notify run only on push and tag events" />
+  <img src="assets/pipeline.gif" width="100%" alt="one lint-and-unit job runs lint, then unit tests, on every event including pull requests; build-image and the scan jobs run only on push and tag events" />
 </p>
 
 [`ci-build-ntk-on-push-tags-build.yaml`](../../.github/workflows/ci-build-ntk-on-push-tags-build.yaml) accepts:
@@ -15,11 +15,11 @@
 
 When `build_target` is empty, behavior is resolved from `github.ref_name`. When it is set, it drives lint and Dockerfile selection.
 
-**Gates.** `unit-test` has `needs: [linter]` with `if: !cancelled()`, so lint and unit tests run **sequentially** and a run occupies one runner at a time instead of two. `build-image` has `needs: [linter, unit-test]` and the condition `!cancelled() && github.event_name != 'pull_request'`. Both lint and unit tests are advisory — the build still runs if either fails. They are reported in the notifier and in the PR checks.
+**Gates.** Lint and unit tests run in **one job, `lint-and-unit`**: one runner slot, one checkout and one install per pipeline. They were two jobs, `linter` and `unit-test` (`needs: [linter]`), and the second queued for a runner all over again once lint finished; under contention another pipeline's job took that runner first. Inside the job the unit steps run whatever lint did (`!cancelled()`), and reuse lint's install when both plans name the same command (`npm ci` for core, botflow and rag) and it succeeded. `build-image` has `needs: [lint-and-unit]` and the condition `!cancelled() && github.event_name != 'pull_request'`. Both halves are advisory — the build still runs if either fails — and each keeps its own status: `End Lint and Unit Step` reads each half's step outcomes, not `job.status`, so a red lint never turns the unit line red, and a plan step that did not succeed reads ❌, never `⏭️ n/a`. [`scripts/test-lint-unit-gate.sh`](../../scripts/test-lint-unit-gate.sh) runs that step's own script under every outcome. They are reported in the notifier and in the PR checks (one check, `Lint and Unit Tests`).
+
+**Step timeouts.** The heavy steps carry `timeout-minutes`: both `Install deps…` steps 15, `Run lint` 20, `Run unit tests` 45 and `Build and push` 30, which covers its whole retry loop (up to three attempts, 20 s apart), not each attempt. Before them nothing had a timeout. Unit tests hung for 6 h in core run 46978915950 and 4.8 h in run 47211181828, both on the in-cluster fallback, and `build-image` waited the whole time. The limit sits on the step, not the job: a timed-out step's outcome is `failure`, so `End Lint and Unit Step` reports that half ❌, never ✅. The unit limit is 45 rather than ~10 because the `nova-arc` fallback runs core's suite in 23–27 min. A timeout is a red result. Never replace it with `continue-on-error`.
 
 ## Pull request builds
-
-**Step timeouts.** The heavy steps carry `timeout-minutes`: both `Install deps…` steps 15, `Run lint` 20, `Run unit tests` 45 and `Build and push` 30. Before them nothing had a timeout. Unit tests hung for 6 h in core run 46978915950 and 4.8 h in run 47211181828, both on the in-cluster fallback, and `build-image` waited the whole time. The limit sits on the step, not the job: a timed-out step fails its job, so `End Linter Step` / `End Unit Step` report ❌, never ✅. The unit limit is 45 rather than ~10 because the `nova-arc` fallback runs core's suite in 23–27 min. A timeout is a red result. Never replace it with `continue-on-error`.
 
 Pull request events run **lint and unit tests only**. The switcher routes supported PR events into the build workflow, but `build-image` and the notifier are gated on `github.event_name != 'pull_request'`, and every scan job in this workflow (`trivy-scan`, `sast-scan`, `dast-scan`, `api-scan`) in turn needs `build-image` — see [Container scanning](../security/container-scanning.md) and [SAST and DAST](../security/sast-dast.md). No image is built or published, no scan of any kind runs here, no notification is sent, and no tags are created or deleted. (The switcher's own inline `sast-scan` and `deps-scan` jobs are the exception — they scan the PR's proposed source directly and do run there; see [How a trigger is routed](routing.md).)
 
@@ -42,7 +42,7 @@ For `novatalks.core`, linting is targeted by build target:
 
 `novatalks.core` lint also uses `NODE_OPTIONS=--max-old-space-size=4096`. Other repository-specific lint strategies live inside the build workflow; repositories without one use the fallback eslint bootstrap path.
 
-`novatalks.flowrunner` is the one repository with **no linter at all** — no eslint config and no `lint` script (its own `CLAUDE.md` says so). Its lint plan therefore resolves to no command, and the job is a no-op success reported as `⏭️ n/a (no lint configured)`, never `✅`: a green tick for zero checks is the same guard-that-measures-nothing the unit gate already refuses. It cannot use the fallback bootstrap path either — `npx eslint` with no config file fails outright, which would red every build for a repository that never asked to be linted.
+`novatalks.flowrunner` is the one repository with **no linter at all** — no eslint config and no `lint` script (its own `CLAUDE.md` says so). Its lint plan therefore resolves to no command, and the lint half is a no-op reported as `⏭️ n/a (no lint configured)`, never `✅`: a green tick for zero checks is the same guard-that-measures-nothing the unit gate already refuses. It cannot use the fallback bootstrap path either — `npx eslint` with no config file fails outright, which would red every build for a repository that never asked to be linted.
 
 ## Dockerfile selection
 
