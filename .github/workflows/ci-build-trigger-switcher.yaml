@@ -7,21 +7,6 @@ on:
         type: string
 
 jobs:
-  preparation:
-    permissions:
-      contents: read
-    name: CI Build Trigger Switcher Start
-    runs-on: ${{ inputs.runner_labels  || 'self-hosted' }}
-    steps:
-      - name: Catch Github Events
-        env:
-          GITHUB_CONTEXT: ${{ toJson(github) }}
-        run: |
-          echo "$GITHUB_CONTEXT"
-          echo ${{ github.event_name == 'push' }}
-          echo ${{ contains(github.ref, 'tags') }}
-          echo ${{ contains(github.ref, 'build') }}
-
   # NC2-2742. Required-status-check name, keep it stable:
   #     "CI Build Trigger Switcher / secret-scan"
   # A reusable-workflow job renders as "<caller job name> / <job name>", so this job
