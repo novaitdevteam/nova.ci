@@ -53,9 +53,8 @@ else
     status "both pass"                                success lint success success unit success  "✅" "✅"
     status "lint red, unit green stay separate"       success lint failure success unit success  "❌" "✅"
     status "lint green, unit red stay separate"       success lint success success unit failure  "✅" "❌"
-    # A step timeout is outcome=failure; a job cancel or an earlier failure leaves a step
-    # cancelled or skipped. None of them may read as green or n/a.
-    status "a timed-out unit step is red"             success lint success success unit failure  "✅" "❌"
+    # A step timeout is outcome=failure (the case above); a job cancel or an earlier
+    # failure leaves a step cancelled or skipped. None of them may read as green or n/a.
     status "a cancelled run is red, not n/a"          success lint cancelled success unit cancelled "❌" "❌"
     status "unit skipped by a failed install is red"  success lint success success unit skipped  "✅" "❌"
     status "no lint command is n/a"                   success ""   skipped success unit success  "$NA_L" "✅"
@@ -73,7 +72,7 @@ for old in linter unit-test; do
     else ok "the old $old job is gone"; fi
 done
 
-if [ "$(jq_job '[.. | objects | has("continue-on-error")] | any' <<<"$(jq '.job' "$WORK/job.json")")" = false ]; then
+if [ "$(jq_job '[.job | .. | objects | has("continue-on-error")] | any')" = false ]; then
     ok "no continue-on-error anywhere in the job"
 else fail "no continue-on-error anywhere in the job"; fi
 
@@ -92,6 +91,34 @@ for step in "Install deps for lint" "Run lint" "Install deps for unit tests" "Ru
     t="$(jq -r --arg s "$step" '.job.steps[] | select(.name == $s) | ."timeout-minutes" // ""' "$WORK/job.json")"
     if [ -n "$t" ]; then ok "\"$step\" keeps its step timeout ($t)"
     else fail "\"$step\" keeps its step timeout"; fi
+done
+
+# The end step's inputs must come from the right steps: the script above is only as
+# right as what feeds it (UNIT_OUTCOME from the install step would read core's skipped
+# install as a red test run, and flowrunner's failed tests as green).
+want_env='{"LINT_COMMAND":"${{ steps.lint_plan.outputs.lint_command }}","LINT_OUTCOME":"${{ steps.linter.outcome }}","LINT_PLAN_OUTCOME":"${{ steps.lint_plan.outcome }}","TEST_PLAN_OUTCOME":"${{ steps.test_plan.outcome }}","UNIT_OUTCOME":"${{ steps.unit.outcome }}","UNIT_TEST_COMMAND":"${{ steps.test_plan.outputs.unit_test_command }}"}'
+got_env="$(jq -cS '.job.steps[] | select(.name == "End Lint and Unit Step") | .env' "$WORK/job.json")"
+if [ "$got_env" = "$(jq -cS . <<<"$want_env")" ]; then ok "End Lint and Unit Step reads each outcome from the right step"
+else fail "End Lint and Unit Step reads each outcome from the right step" "env: $got_env"; fi
+
+# The step ids those expressions name must exist, on the steps they mean.
+for pair in "lint_plan:Resolve lint plan" "test_plan:Resolve test plan" "lint_install:Install deps for lint" \
+            "linter:Run lint" "unit_install:Install deps for unit tests" "unit:Run unit tests"; do
+    id="${pair%%:*}" name="${pair#*:}"
+    got="$(jq -r --arg s "$name" '.job.steps[] | select(.name == $s) | .id // ""' "$WORK/job.json")"
+    if [ "$got" = "$id" ]; then ok "\"$name\" has id $id"; else fail "\"$name\" has id $id" "id: $got"; fi
+done
+
+# Exact unit-step conditions, whitespace-normalised: a substring match would pass a
+# dedupe that skips the unit install after lint's install failed or timed out.
+norm() { tr -s ' \n' '  ' | sed 's/^ //; s/ $//'; }
+want_install="\${{ !cancelled() && steps.test_plan.outputs.unit_test_command != '' && steps.test_plan.outputs.install_command != '' && !(steps.test_plan.outputs.install_command == steps.lint_plan.outputs.install_command && steps.lint_install.outcome == 'success') }}"
+want_run="\${{ !cancelled() && steps.test_plan.outputs.unit_test_command != '' && steps.unit_install.outcome != 'failure' }}"
+for pair in "Install deps for unit tests|$want_install" "Run unit tests|$want_run"; do
+    name="${pair%%|*}" want="${pair#*|}"
+    got="$(jq -r --arg s "$name" '.job.steps[] | select(.name == $s) | .if // ""' "$WORK/job.json" | norm)"
+    if [ "$got" = "$want" ]; then ok "\"$name\" runs under exactly its intended condition"
+    else fail "\"$name\" runs under exactly its intended condition" "if: $got"; fi
 done
 
 # The end step must read step outcomes, not job.status: one red half would otherwise

@@ -295,7 +295,6 @@ jobs:
           set -o pipefail
           eval "$PLAN_COMMAND" 2>&1 | tee results.txt
 
-
       # Surface pass/fail counts in the Actions/Checks UI (incl. on PRs, where there is
       # no notifier). Runs even on failure so the counts of failed tests are visible.
       - name: 📊 Summarize unit results
