@@ -107,10 +107,12 @@ else
     SIZE_ORDER='["small","medium","large"]'
 fi
 
+# FALLBACK_TYPE is what nova.ci.hcloud-github-runner creates instead when the cx line
+# is out of capacity (its server_type_fallback default); it counts toward the same cap.
 case "$REQUIRED_SIZE" in
-    small|e2e-small) REQUIRED_TYPE=cx33 ;;
-    medium|e2e-medium) REQUIRED_TYPE=cx43 ;;
-    large) REQUIRED_TYPE=cx53 ;;
+    small|e2e-small) REQUIRED_TYPE=cx33 FALLBACK_TYPE=cpx32 ;;
+    medium|e2e-medium) REQUIRED_TYPE=cx43 FALLBACK_TYPE=cpx42 ;;
+    large) REQUIRED_TYPE=cx53 FALLBACK_TYPE=cpx52 ;;
     *) echo "::error::Unknown runner size: $REQUIRED_SIZE" >&2; exit 1 ;;
 esac
 
@@ -207,13 +209,13 @@ echo "Total $RUNNER_POOL-pool Hetzner servers (${NAME_PREFIX}*, any status/size)
 # were just created but haven't registered as a GitHub runner yet, and excludes offline
 # "ghost" GitHub registrations left over from failed creates that have no backing VM.
 TOTAL_SIZE=$(echo "$HETZNER_RESPONSE" | jq -r \
-    --arg required_type "$REQUIRED_TYPE" \
+    --arg required_type "$REQUIRED_TYPE" --arg fallback_type "$FALLBACK_TYPE" \
     --arg prefix "$NAME_PREFIX" --arg pool "$RUNNER_POOL" '
     [
         .servers[]
         | select(.name | startswith($prefix))
         | select($pool == "e2e" or (.name | startswith("dev-00-gh-runner-e2e-") | not))
-        | select(.server_type.name == $required_type)
+        | select(.server_type.name == $required_type or .server_type.name == $fallback_type)
         | select(.status == "starting" or .status == "initializing" or .status == "running")
     ] | length
 ')
