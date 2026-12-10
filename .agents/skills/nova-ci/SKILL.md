@@ -129,7 +129,7 @@ A `unit-test` job runs sequentially after `linter` (`needs: [linter]`, `if: !can
 
 PR pipeline: `linter` then `unit-test` only. No image build. A unit test failure fails the PR check but blocks nothing downstream.
 
-Do not add `continue-on-error` to the `unit-test` job — it must still report red on failure. Keep it backward-compatible: repos without a unit test plan must resolve to no-op success, not error.
+The heavy steps carry step-level `timeout-minutes` (deps 15, lint 20, unit tests 45, `Build and push` 30), so a hang reds the job instead of holding it for GitHub's 6 h cap. Do not add `continue-on-error` to the `unit-test` job — it must still report red on failure. Keep it backward-compatible: repos without a unit test plan must resolve to no-op success, not error.
 
 The `linter` job carries the same three states, for the same reason: `⏭️ n/a (no lint configured)` when the "Resolve lint plan" step produced no `lint_command`, computed in "End Linter Step" from `job.status` plus that command. `novatalks.flowrunner` is the repository that needs it — no eslint config and no `lint` script, so it gets an arm with no command rather than the generic yarn+eslint fallback, which would red every build on the missing config.
 
