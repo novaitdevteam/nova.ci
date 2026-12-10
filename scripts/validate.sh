@@ -259,6 +259,19 @@ else
   fail=1
 fi
 
+section "Lint and unit gate self-check"
+# lint and unit tests share one job but must keep separate statuses: a red half must not
+# red the other's line, a failed plan must not read as n/a, and the unit steps must run
+# after a lint failure. The harness runs the workflow's own end-step script.
+if out="$(./scripts/test-lint-unit-gate.sh 2>&1)"; then
+  printf '%s\n' "$out" | tail -1
+  echo "OK: all lint-and-unit gate checks passed"
+else
+  printf '%s\n' "$out"
+  echo "ERROR: lint-and-unit gate self-check failed"
+  fail=1
+fi
+
 section "DAST scan self-check"
 # The four DAST outcomes must stay distinct: a build that could not boot its own image
 # is not a clean scan. The harness stubs docker and curl, so no image is pulled. Unlike
