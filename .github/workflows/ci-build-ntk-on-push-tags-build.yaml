@@ -177,6 +177,7 @@ jobs:
           set_output install_command ""
           set_output unit_test_command ""
           set_output unit_na_reason ""
+          set_output jest_cache ""
           set_output node_options ""
           set_output node_cache ""
           set_output cache_dependency_path ""
@@ -198,6 +199,7 @@ jobs:
                   ;;
                 *)
                   set_output unit_test_command "npm run test:unit"
+                  set_output jest_cache "true"
                   selected_unit_cmd="npm run test:unit"
                   ;;
               esac
@@ -230,8 +232,14 @@ jobs:
 
           echo "Selected unit test command: ${selected_unit_cmd:-(none)}"
 
+      # An `npm ci` install caches node_modules itself (below) instead of npm's download
+      # cache: about the same size per entry, and a hit skips the install outright. Keeping
+      # both would double the Actions cache, which is already near its 10 GB on core.
       - name: 💿 Setup Node.js with npm cache
-        if: ${{ steps.lint_plan.outputs.node_cache == 'npm' || steps.test_plan.outputs.node_cache == 'npm' }}
+        id: setup_node_npm
+        if: >-
+          ${{ (steps.lint_plan.outputs.node_cache == 'npm' || steps.test_plan.outputs.node_cache == 'npm')
+          && steps.lint_plan.outputs.install_command != 'npm ci' }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
@@ -239,7 +247,10 @@ jobs:
           cache-dependency-path: ${{ steps.lint_plan.outputs.cache_dependency_path || steps.test_plan.outputs.cache_dependency_path }}
 
       - name: 💿 Setup Node.js
-        if: ${{ steps.lint_plan.outputs.node_cache != 'npm' && steps.test_plan.outputs.node_cache != 'npm' }}
+        id: setup_node
+        if: >-
+          ${{ !((steps.lint_plan.outputs.node_cache == 'npm' || steps.test_plan.outputs.node_cache == 'npm')
+          && steps.lint_plan.outputs.install_command != 'npm ci') }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: 24
@@ -252,14 +263,37 @@ jobs:
         run: |
           eval "$PLAN_COMMAND"
 
+      # Exact key only (lockfile + package.json hash, Node version): a near-miss restore would
+      # leave a node_modules that does not match the lockfile, and `npm ci` deletes it anyway.
+      # package.json is in the key so a dependency edit without a lockfile update still
+      # reaches `npm ci` and fails its sync check, and a changed root postinstall cannot
+      # restore a tree it never produced.
+      - name: Restore node_modules
+        id: nm_restore
+        if: ${{ steps.lint_plan.outputs.install_command == 'npm ci' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}
+
       - name: Install deps for lint
         timeout-minutes: 15
         id: lint_install
         env:
           PLAN_COMMAND: ${{ steps.lint_plan.outputs.install_command }}
-        if: ${{ steps.lint_plan.outputs.install_command != '' }}
+        if: ${{ steps.lint_plan.outputs.install_command != '' && steps.nm_restore.outputs.cache-hit != 'true' }}
         run: |
           eval "$PLAN_COMMAND"
+
+      # Saved straight after a fresh install, before lint or tests can write into it.
+      - name: Save node_modules
+        if: >-
+          ${{ steps.lint_plan.outputs.install_command == 'npm ci'
+          && steps.nm_restore.outputs.cache-hit != 'true' && steps.lint_install.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.nm_restore.outputs.cache-primary-key }}
 
       - name: Run lint
         timeout-minutes: 20
@@ -272,9 +306,9 @@ jobs:
           eval "$PLAN_COMMAND"
 
       # The unit half runs whatever lint did (!cancelled()). It reuses lint's install when
-      # both plans name the same command and that install succeeded (core, botflow, rag:
-      # npm ci), and installs on its own otherwise (flowrunner's prisma generate, or a
-      # lint install that failed).
+      # both plans name the same command and that install succeeded or node_modules was
+      # restored (core, botflow, rag: npm ci), and installs on its own otherwise
+      # (flowrunner's prisma generate, or a lint install that failed).
       - name: Install deps for unit tests
         timeout-minutes: 15
         id: unit_install
@@ -284,9 +318,36 @@ jobs:
           ${{ !cancelled() && steps.test_plan.outputs.unit_test_command != ''
           && steps.test_plan.outputs.install_command != ''
           && !(steps.test_plan.outputs.install_command == steps.lint_plan.outputs.install_command
-               && steps.lint_install.outcome == 'success') }}
+               && (steps.lint_install.outcome == 'success' || steps.nm_restore.outputs.cache-hit == 'true')) }}
         run: |
           eval "$PLAN_COMMAND"
+
+      # Jest's transform cache (compiled TypeScript): core's unit suite took 64 s on a fresh
+      # VM and 30 s on a warm one, for about 7 MB. The directory comes from jest itself;
+      # if it cannot say, the cache is skipped and the step stays green.
+      - name: Locate jest cache
+        id: jest_dir
+        if: >-
+          ${{ !cancelled() && steps.test_plan.outputs.jest_cache == 'true'
+          && steps.test_plan.outputs.unit_test_command != '' && steps.unit_install.outcome != 'failure' }}
+        run: |
+          dir="$(npx jest --showConfig 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).configs[0].cacheDirectory||"")}catch(e){}})' || true)"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          if [ -z "$dir" ]; then echo "::warning::jest did not report its cache directory; running without the jest cache"; fi
+
+      # shortcut: one entry per ref and lockfile, never refreshed until the lockfile changes,
+      # so it slowly goes stale as the source changes; key on the commit if hits drop.
+      # Every branch that pushes a tag shares that tag's entry, as reused VMs already share
+      # /tmp/jest_*: this job holds no secrets and only ever reports, so a tampered entry can
+      # mislead its status, not reach an image or a credential.
+      # !cancelled(): an advisory red lint must not switch the cache off.
+      - name: Restore jest cache
+        id: jest_restore
+        if: ${{ !cancelled() && steps.jest_dir.outputs.dir != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.jest_dir.outputs.dir }}
+          key: jest-${{ runner.os }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path) }}
 
       - name: Run unit tests
         timeout-minutes: 45
@@ -302,6 +363,15 @@ jobs:
         run: |
           set -o pipefail
           eval "$PLAN_COMMAND" 2>&1 | tee results.txt
+
+      - name: Save jest cache
+        if: >-
+          ${{ !cancelled() && steps.jest_dir.outputs.dir != '' && steps.jest_restore.outputs.cache-hit != 'true'
+          && (steps.unit.outcome == 'success' || steps.unit.outcome == 'failure') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.jest_dir.outputs.dir }}
+          key: ${{ steps.jest_restore.outputs.cache-primary-key }}
 
       # Surface pass/fail counts in the Actions/Checks UI (incl. on PRs, where there is
       # no notifier). Runs even on failure so the counts of failed tests are visible.
