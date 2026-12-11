@@ -93,8 +93,13 @@ Two traps worth knowing before you start:
   concluding you are blocked; `novatalks.charts` has historically carried a working one.
   Confirm with `auth.info` before doing anything else.
 
+Read the one key with `grep`; **never `source` a `.env` you have not checked**. On
+2026-12-11 sourcing `novatalks.charts/.env` printed most of an SSH private key into the
+transcript: the file holds an unquoted multi-line value, the shell runs each leftover line
+as a command, and the "command not found" errors echo it.
+
 ```bash
-set -a; . ./.env; set +a
+outline_token=$(grep -m1 '^outline_token=' .env | cut -d= -f2- | tr -d "\"'")
 curl -sS -X POST "https://kb.novait.com.ua/api/auth.info" \
   -H "Authorization: Bearer $outline_token" -H 'Content-Type: application/json' -d '{}'
 ```
@@ -162,6 +167,28 @@ false is worse than no page.
 Finish by re-running your audit query across the space, not by re-reading the page you
 edited.
 
+### Cross-check with Jev before you report
+
+Run one Jev (TypeSafe) pass over every page you touched, Outline and `docs/` alike, so the
+two places and the code tell one story. A keyword audit misses a page that says the
+opposite in other words. On 2026-12-11 this pass found a scan chain and a job name that
+two careful edit passes had left stale.
+
+- List the facts you documented, each **verified in the code first**: the code is the
+  authority, Jev is a second opinion.
+- Add two or three **deliberately false control facts** (the old behaviour is a good
+  source). If a page "states" a control, the check cannot tell true from false, and a row
+  of high scores means nothing.
+- Per page, one request with the page as `state.page` and two Nouls per fact: "Does
+  `page` state this: …" and "Does `page` say something that contradicts this: …". Read
+  above 0.7 as yes and below 0.3 as no, decide in code, and read every flagged page
+  yourself before editing it.
+- Fix what the code confirms, not what Jev flags. Do not reword a page or a question to
+  flip an unsettled answer; report it as unsettled.
+- Key: `Jev_AI` in nova.ci's `.env`, read with `grep` like the Outline token. API: `POST
+  https://api.typesafe.ai/v1/systemone`, model `jev-latest`, 64k tokens per request (a
+  ~37k-character page fits). Say in the report that the page text went to TypeSafe.
+
 ## Ukrainian that reads well
 
 Write for a colleague, not for a compliance file. Short sentences. Concrete nouns.
@@ -180,7 +207,8 @@ Report back, briefly:
 1. Files changed in the repository, and what each records.
 2. Outline documents touched, with URLs.
 3. `./scripts/validate.sh` result.
-4. **Anything you could not verify** — claims you were asked to record but could not
+4. The Jev cross-check: facts, controls, and every page left flagged or unsettled.
+5. **Anything you could not verify** — claims you were asked to record but could not
    confirm against the code. Say so plainly rather than writing them as fact.
 
 If you found nothing worth recording, say that. A task whose knowledge is entirely
