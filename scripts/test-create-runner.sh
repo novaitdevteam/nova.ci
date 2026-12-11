@@ -185,12 +185,14 @@ runner_name=<generated>
 runner_labels=small
 runner_need=true'
 
-# Eight servers, because MAX_TOTAL_RUNNERS is 8 (2 small + 4 medium + 2 large). With the
-# old six-server fixture this scenario still passed after the cap moved — but via the
-# per-size cap, not the global one, so it silently stopped testing what it is named
-# after. The global cap is only exercised when the small pool alone is under its own cap
-# and the total is not, hence one small server here, not two.
+# Ten servers, because MAX_TOTAL_RUNNERS is 10 (4 small + 4 medium + 2 large). With an
+# undersized fixture this scenario still passes after a cap moves — but via the per-size
+# cap, not the global one, so it silently stops testing what it is named after. The
+# global cap is only exercised when the small pool alone is under its own cap and the
+# total is not: one running small, plus two powered-off ones that count toward the total
+# (any status) but not toward the size (running states only).
 SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running \
+    dev-00-gh-runner-j:cx33:off dev-00-gh-runner-k:cx33:off \
     dev-00-gh-runner-c:cx43:running dev-00-gh-runner-d:cx43:running \
     dev-00-gh-runner-g:cx43:running dev-00-gh-runner-h:cx43:running \
     dev-00-gh-runner-e:cx53:running dev-00-gh-runner-f:cx53:running \
@@ -200,6 +202,21 @@ check "waits at the global cap" \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
 runner_labels=small'
+
+# One below the global cap of 10, small below its own: creates. Under the old global cap
+# of 8 this would wait.
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-j:cx33:off \
+    dev-00-gh-runner-c:cx43:running dev-00-gh-runner-d:cx43:running \
+    dev-00-gh-runner-g:cx43:running dev-00-gh-runner-h:cx43:running \
+    dev-00-gh-runner-e:cx53:running dev-00-gh-runner-f:cx53:running \
+    dev-00-gh-runner-i:cx53:running) \
+SHIM_RUNNERS=$(runners) \
+check "nine servers, small below its cap: creates under the global cap of 10" \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
 
 # E2E VMs share the dev-00-gh-runner- prefix and cx33, but register as e2e-small, which no
 # build job asks for. Counting them filled the small cap on 2026-09-25 and every build
@@ -213,16 +230,29 @@ runner_name=<generated>
 runner_labels=small
 runner_need=true'
 
+# small is the pool that queues (2.4x its run time in 2026-11-25..12-09), so its cap is 4:
+# two busy smalls still leave room to create.
 SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cx33:starting) \
 SHIM_RUNNERS=$(runners) \
-check "waits at the small per-size cap of 2" \
+check "two busy smalls: creates a third" \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
+
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cx33:starting \
+    dev-00-gh-runner-c:cx33:running dev-00-gh-runner-d:cx33:initializing) \
+SHIM_RUNNERS=$(runners) \
+check "waits at the small per-size cap of 4" \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
 runner_labels=small'
 
 # When the cx line is out of capacity the hcloud action creates the cpx twin
 # (cx33→cpx32, cx43→cpx42, cx53→cpx62); it must count toward the same size's cap.
-SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cpx32:starting) \
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-c:cx33:running \
+    dev-00-gh-runner-d:cx33:running dev-00-gh-runner-b:cpx32:starting) \
 SHIM_RUNNERS=$(runners) \
 check "a cpx fallback VM counts toward its size's cap" \
     refs/tags/build-NC2-1 novatalks.ui \
@@ -504,16 +534,18 @@ runner_name=<generated>
 runner_labels=small
 runner_need=true'
 
-SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running) \
-SHIM_RUNNERS=$(runners dev-00-gh-runner-a:online:true:small) \
-SHIM_PG_HELD="runner-create-lock-small-1" \
-locked "never takes a slot at the cap: slot 1 held, cap 2 → wait" "" -- \
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cx33:running \
+    dev-00-gh-runner-c:cx33:running) \
+SHIM_RUNNERS=$(runners dev-00-gh-runner-a:online:true:small dev-00-gh-runner-b:online:true:small \
+    dev-00-gh-runner-c:online:true:small) \
+SHIM_PG_HELD="runner-create-lock-small-3" \
+locked "never takes a slot at the cap: slot 3 held, cap 4 → wait" "" -- \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
 runner_labels=small'
 
 SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
-SHIM_PG_HELD="runner-create-lock-small-0 runner-create-lock-small-1" \
+SHIM_PG_HELD="runner-create-lock-small-0 runner-create-lock-small-1 runner-create-lock-small-2 runner-create-lock-small-3" \
 locked "every slot below the cap held → wait" "" -- \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
