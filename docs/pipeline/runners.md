@@ -18,6 +18,8 @@ Connected repositories download and run [`ci-build-create-runner.sh`](../../.git
 
 A random 0–9 second jitter runs before the lookups to spread out concurrent triggers.
 
+The script does not know what the switcher will route, so a plain feature-branch push also gets a VM, even though no job runs on it. Leave it that way: developers push the branch and its `build`/PR trigger seconds apart, and that VM is the warm runner the build picks up. Between 2026-12-04 and 2026-12-11, ten push runs created a VM and routed nothing; eight of those VMs then ran a tag or PR build of the same repository within minutes. The other two were not traced: build runners are shared across repositories, so they may have served one elsewhere. Teaching the script the switcher's routing would duplicate dispatch logic and cost those builds a two-minute boot.
+
 ## Where the bootstrap runs
 
 The two caller jobs that pick and create a Hetzner runner (`Check available runners`, `Create Hetzner Cloud runner`) run on **`runs-on: ci-bootstrap`**. That label belongs to `nova-arc`, an organisation-level [runner scale set](https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners-with-actions-runner-controller/about-actions-runner-controller) on the `dev-01-dev` cluster: ARC `gha-runner-scale-set` 0.14.2, controller in `arc-systems`, runners in `arc-runners`. Its values file and the commands that install it are in [`infra/arc/`](../../infra/arc/README.md).
