@@ -58,7 +58,7 @@ present (`brew install gitleaks`), otherwise downloads the pinned linux_x64 buil
 [`scripts/guard-secret-echo.sh`](../../scripts/guard-secret-echo.sh) is a `PreToolUse`
 hook, not a `scan.sh` — it runs in the agent's own tool loop, before a Bash command
 executes, and refuses one it judges would dump a `.env` file's contents into the
-transcript. `validate.sh` runs its own self-test (23 checks) covering both the block
+transcript. `validate.sh` runs its own self-test (24 checks) covering both the block
 and the allow cases; it over-blocked twice during development (`open(` in a Python
 snippet, `tail -1` inside an unrelated command), and a check that cries wolf teaches
 people to route around it, so the allow-list is exercised as deliberately as the

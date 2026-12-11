@@ -290,8 +290,9 @@ decision. nova.ci, being public, can enforce now.
 
 ## Credentials In The Transcript
 
-- Never print a credential value. Read the secrets file redacted, or load it without
-  printing (`set -a; . ./.env; set +a`), then use the variable — never `echo` it, never
+- Never print a credential value. Read the secrets file redacted, or read the one key
+  you need (`KEY=$(grep -m1 '^KEY=' .env | cut -d= -f2-)`); do not source an unchecked
+  `.env`, whose multi-line values echo through "command not found" errors. Then use the variable — never `echo` it, never
   paste it into a file, commit, issue or wiki page. `scripts/guard-secret-echo.sh` runs
   as a `PreToolUse` hook and refuses Bash commands that would dump one; run
   `--self-test` after changing it, and keep both the block and the allow cases. It
