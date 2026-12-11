@@ -142,7 +142,9 @@ visible to the per-size count while it is being created).
   the type failed everywhere, `server_type_fallback: auto` tries the cpx twin
   (cx33→cpx32, cx43→cpx42, cx53→cpx62, same cores and memory, about 4× the hourly price) in
   the same locations. All three cx types were out in all three locations at once on
-  2026-12-10.
+  2026-12-10. The same move happens when Hetzner accepts the create and its `create_server`
+  action fails afterwards (hcloud#6; before it, the action waited 5 min for a vanished server
+  and the build fell back to `nova-arc`).
 - `resource_limit_exceeded` (the project's server limit): never moves, keeps waiting.
 - The VM boots Hetzner's `ubuntu-24.04` and installs the latest runner agent each boot.
 
