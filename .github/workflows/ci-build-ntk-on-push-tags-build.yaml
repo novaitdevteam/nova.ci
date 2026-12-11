@@ -160,7 +160,7 @@ jobs:
         id: test_plan
         env:
           REPO_NAME: ${{ github.event.repository.name }}
-          BUILD_TARGET: ${{ inputs.build_target }}
+          BUILD_TARGET: ${{ inputs.build_target || github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -176,6 +176,7 @@ jobs:
 
           set_output install_command ""
           set_output unit_test_command ""
+          set_output unit_na_reason ""
           set_output node_options ""
           set_output node_cache ""
           set_output cache_dependency_path ""
@@ -187,12 +188,19 @@ jobs:
               set_output node_options "--max-old-space-size=4096"
               set_output node_cache "npm"
               set_output cache_dependency_path "package-lock.json"
-              # Unit tests are not build-target specific. In the core PR matrix (build-engine + build-reporting)
-              # run unit only once: skip on the build-reporting leg so it is not executed twice.
-              if [[ "$BUILD_TARGET" != "build-reporting" ]]; then
-                set_output unit_test_command "npm run test:unit"
-                selected_unit_cmd="npm run test:unit"
-              fi
+              # Unit tests are the same for every core image of one commit, and a tag batch
+              # (build-engine, build-reporting, build-ai-*) runs concurrently, so they run once:
+              # on the engine build (scan*/apiscan* build the engine too) and the PR matrix's
+              # build-engine leg. The secondary images say where their tests ran.
+              case "$BUILD_TARGET" in
+                build-reporting|build-restore-historical|build-message-source-id|build-ai-token-envelope|build-ai-agent-worker)
+                  set_output unit_na_reason "unit tests run on the build-engine build"
+                  ;;
+                *)
+                  set_output unit_test_command "npm run test:unit"
+                  selected_unit_cmd="npm run test:unit"
+                  ;;
+              esac
               ;;
             novatalks.flowrunner)
               set_output node_cache "npm"
@@ -323,6 +331,7 @@ jobs:
           LINT_OUTCOME: ${{ steps.linter.outcome }}
           TEST_PLAN_OUTCOME: ${{ steps.test_plan.outcome }}
           UNIT_TEST_COMMAND: ${{ steps.test_plan.outputs.unit_test_command }}
+          UNIT_NA_REASON: ${{ steps.test_plan.outputs.unit_na_reason }}
           UNIT_OUTCOME: ${{ steps.unit.outcome }}
         run: |
           if [[ "$LINT_PLAN_OUTCOME" != "success" ]]; then
@@ -339,9 +348,9 @@ jobs:
           if [[ "$TEST_PLAN_OUTCOME" != "success" ]]; then
             echo "UNIT_CHECK=❌" | tee -a "$GITHUB_OUTPUT"
           elif [[ -z "$UNIT_TEST_COMMAND" ]]; then
-            # No unit test plan for this repo/target. Report it as "not configured" so the
-            # notifier does not claim tests passed.
-            echo "UNIT_CHECK=⏭️ n/a (no unit tests configured)" | tee -a "$GITHUB_OUTPUT"
+            # No unit test plan for this repo/target. Report it as n/a, with the plan's
+            # reason when it has one, so the notifier does not claim tests passed.
+            echo "UNIT_CHECK=⏭️ n/a (${UNIT_NA_REASON:-no unit tests configured})" | tee -a "$GITHUB_OUTPUT"
           elif [[ "$UNIT_OUTCOME" == "success" ]]; then
             echo "UNIT_CHECK=✅" | tee -a "$GITHUB_OUTPUT"
           else
