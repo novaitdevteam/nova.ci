@@ -48,8 +48,15 @@ case "$url" in
                 fi ;;
             POST)
                 # Record which lock the script took, so a scenario can assert the slot.
-                for a in "${args[@]}"; do case "$a" in '{'*) jq -r .name <<<"$a" >>"${SHIM_PG_LOG:-/dev/null}" ;; esac; done
-                emit "${SHIM_PG_POST:-{\}}";                       printf '%s' "${SHIM_PG_POST_CODE:-201}" ;;
+                # SHIM_PG_LOST lists names another run creates first: their POST loses the race.
+                pg=""
+                for a in "${args[@]}"; do case "$a" in '{'*) pg=$(jq -r .name <<<"$a") ;; esac; done
+                if [ -n "${SHIM_PG_LOST:-}" ] && [[ " $SHIM_PG_LOST " == *" $pg "* ]]; then
+                    emit '{"error":{"code":"uniqueness_error"}}'; printf '%s' 409
+                else
+                    echo "$pg" >>"${SHIM_PG_LOG:-/dev/null}"
+                    emit "${SHIM_PG_POST:-{\}}";                   printf '%s' "${SHIM_PG_POST_CODE:-201}"
+                fi ;;
             *)      emit '{}';                                         printf '%s' 204 ;;
         esac
         ;;
@@ -474,6 +481,14 @@ runner_need=true'
 
 SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) SHIM_PG_HELD="runner-create-lock-small-0" \
 locked "slot 0 held: takes slot 1 and creates instead of waiting" runner-create-lock-small-1 -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
+
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) SHIM_PG_LOST="runner-create-lock-small-0" \
+locked "lost the race for slot 0: takes slot 1 and creates" runner-create-lock-small-1 -- \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_size=cx33
 runner_name=<generated>
