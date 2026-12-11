@@ -74,3 +74,36 @@ Measured over 2026-11-25 to 12-09, the jobs themselves run ~6–14 min. The rest
 - Exact timeout values.
 - The location order after `hel1`.
 - How the rotation is exposed: an input with a default, so callers need no edit.
+
+## Outcome (2026-12-11)
+
+Waves 1–3 are closed. Everything below was checked against `main` at 62357f2. The numbers for the dropped items are the reason they were dropped. If one of these ideas comes up again, start from the number.
+
+**Baseline to compare against** (2026-11-25..12-09): build wall p50 16 min, p90 33 min; the `small` pool queued 2646 min against 1085 min of work. Nobody has re-measured since. The user is watching the effect over time.
+
+| # | Item | Result |
+| --- | --- | --- |
+| 1 | Step timeouts | **Shipped**, #109: install 15 min, lint 20, unit 45, `Build and push` 30. |
+| 2 | Drop the switcher's `preparation` job | **Shipped**, #109. |
+| 3 | Location rotation | **Shipped**, hcloud#4 (`location_fallback`, default `fsn1,nbg1,hel1`). On 2026-12-10 the whole cx line was out in all three EU locations at once, so rotation alone did not help. hcloud#5 added `server_type_fallback` (cx33/43/53 → cpx32/42/62 at about 4× the hourly price). #110 counts that cpx twin toward its size's cap; before #110, a fallback VM got past the cap. |
+| 4a | Per-slot create locks | **Shipped**, #115. `runner-create-lock-<size>-<k>`. Five old per-size groups `runner-create-lock-<size>` are left in Hetzner. Nothing reads them, and they are safe to delete by hand. |
+| 4b | Create instead of reuse below the cap | **Dropped**, #112. A branch push's VM is the warm runner for the tag pushed seconds later: 8 of 10 such VMs (2026-12-04..11) ran a build within minutes. Creating first would throw that away. |
+| 4c | `small` cap 2 → 4 | **Open.** It needs the Hetzner project limit (Console → Limits), which the team cannot see yet. The API has no limits endpoint. The simulated p90 of 33 → ~18 min is for item 4 as a whole, not for the cap alone. |
+| 5 | `ci-light` ARC pool | **Refused** (constraint above: dev-cluster memory). |
+| 6 | Per-SHA dedupe of lint/unit/SAST | **Dropped.** It would have saved 0.1 h in two weeks. The tags of one commit are pushed together and run concurrently, so there is no finished sibling to reuse. PR runs test the merge commit, so PR→tag reuse is invalid. #113 keeps the cheap half: core unit tests run once per commit, on the build-engine target (and `scan*`/`apiscan*`, which build the engine). The five secondary images report `⏭️ n/a (unit tests run on the build-engine build)`. No lookup and no `actions: read` are needed. |
+| 7 | Lint and unit in one job | **Shipped**, #111 (`lint-and-unit`). Core job time, as measured: before, two jobs took 5.2–6.9 min with a runner queue between them (three tag pushes, 12-09/10). After, one job takes 2.0–3.8 min (five tag pushes, 12-10/11, four of them red, so this range is indicative). |
+| 8 | Dependency cache | **Shipped**, #114. A `node_modules` cache replaces the npm cache for `npm ci` repositories (never both: core's Actions cache was at 8.2 of 10 GB). Core also gets jest's transform cache: 64 s on a fresh VM against 30 s on a warm one, ~7 MB. |
+| 9 | Docker layer cache | **Dropped.** The trunk registry cache is imported but hits 0 layers, because `wolfi-base:latest` changes digest and every layer after `apk` misses. Base pinning is refused. Per-branch registry caches would grow GHCR, which counts toward `actions_storage`. A VM-local BuildKit cache would hit 14 of 62 build-image jobs in 14 days, about 14 min per fortnight. |
+| 10 | Pre-warm fresh VMs | **Dropped.** A fresh VM pays 25 s for Install Docker (0 s on a warm VM) and 18 s more for Semgrep: ~25 min in total over 4.4 days (42 VMs). Doing it at boot only moves the time. Doing it in the background makes apt race the jobs' own `apt-get`. |
+| 11 | jest `maxWorkers` | **Dropped**, core#404 closed. 2 workers took 28.9 s and 3 workers 29.0 s. 4 workers were OOM-killed on the 8 GB cx33. The lever was the cold transform cache (item 8). |
+| C1 | Warm pool (one always-on VM) | **Not done.** 120 VM creates in 14 days, boot median 122 s. About 78 of 108 VMs started with no other build VM up, so it would save ~2 min for ~5 pipelines a day. The queue is the cap, not the boot. |
+| — | `ci-bootstrap` fallback | **Refused.** It would need edits to the product callers. |
+
+**Seen live by 2026-12-11 13:00Z:**
+
+- #111: yes.
+- #113: yes, on a core pull request's `build-reporting` leg (job 149921007217, `UNIT_CHECK=⏭️ n/a (unit tests run on the build-engine build)`). A secondary core *tag* push has not run since.
+- #114: no. The last product build started at 11:27Z, before the 11:29Z merge. Look for this on the first `npm ci` build:
+  - a miss, then a save;
+  - then a hit that skips `Install deps for lint`;
+  - on core, `Locate jest cache` printing a directory.
