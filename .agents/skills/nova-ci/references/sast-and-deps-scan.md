@@ -1,8 +1,16 @@
 # SAST (Semgrep) and dependency scanning — depth
 
-Referenced from `SKILL.md`'s "SAST and DAST Semantics" section. Read that section first —
-this file is the reasoning and evidence behind its terse invariant list, not a second copy
-of the invariants themselves.
+The reasoning and evidence behind the invariants in [`.claude/rules/code-scanning.md`](../../../../.claude/rules/code-scanning.md) (and `novatalks-core-exceptions.md` for core's arms) — read
+those first; this file is not a second copy of the invariants.
+
+## Contents
+
+- Job architecture
+- Why the canary guard exists
+- Findings vs. broken tooling
+- SAST gate mechanics
+- Rules and reporting
+- Test coverage
 
 ## Job architecture
 
@@ -36,8 +44,15 @@ same shape as the ZAP `0|1|2` ladder. Advisory, notifier-free, same as `sast-sca
 `docs/security/sast-dast.md#dependency-scanning-source-manifests`.
 
 `ci-build-ntk-on-push-tags-build.yaml` runs `sast-scan` (Semgrep, all standard build
-repositories, **every build on any branch**) after `trivy-scan`, delegating to the same
-composite action. Three scanners, three questions: Semgrep reads our source, Trivy reads the
+repositories, **every build on any branch**) next to `trivy-scan` — every scan job there
+`needs: [build-image]` only and they fan out in parallel — delegating to the same composite
+action.
+
+The build workflow also has its own **`deps-scan`** job: the evidence path, not the feedback
+path. Trunk and `scan*` only (the gate `trivy-scan` uses), because what it adds over the
+switcher's PR run is the `.report` attached to the `TRIVY.SCAN_*` release, and a release only
+exists on those builds. Same `PUBLISH_RELEASE` rule as `sast-scan`, same `deps-scan` composite
+action, and its line is in the build notifier. Three scanners, three questions: Semgrep reads our source, Trivy reads the
 image, ZAP probes the running app. Gitleaks covers secrets; ESLint answers none of them. See
 `docs/security/sast-dast.md`.
 

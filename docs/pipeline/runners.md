@@ -11,7 +11,7 @@ Connected repositories download and run [`ci-build-create-runner.sh`](../../.git
 - **reuses** an online idle runner whose size priority is at least the required size **and** whose backing Hetzner VM is in `running` status — registrations whose VM is deleting or gone (ghosts) are skipped, since a job queued on them would never start
 - enforces a global `MAX_TOTAL_RUNNERS` cap (env-overridable, default `10` — the sum of the per-size caps: 4 small + 4 medium + 2 large) counting **all** `dev-00-gh-runner-*` Hetzner servers in any status, across all sizes; at the cap the run goes to the wait queue regardless of per-size counts
 - scopes every count and the reuse filter to one pool, so a build never counts a `dev-00-gh-runner-e2e-*` VM (see [The E2E pool](#the-e2e-pool)). Before the pools reached `main`, the build script counted them as `small`: on 2026-09-25 two idle E2E VMs filled the small cap, and every build queued behind runners it could never use
-- otherwise counts per-size Hetzner servers (`starting`, `initializing`, `running` of the required `server_type`) straight from the Hetzner API, and creates up to two runners per size
+- otherwise counts per-size Hetzner servers (`starting`, `initializing`, `running` of the required `server_type`) straight from the Hetzner API (the cx type and its cpx twin), and creates a runner only while that size is below its cap — 4 `small`, 4 `medium`, 2 `large`, 4 in the E2E pool (see [Sizing](#sizing-novatalkscore-only))
 - emits `runner_need`, `runner_labels`, `runner_size`, `runner_name`
 - runs under `set -euo pipefail` and fails the step loudly (`::error::`) on any Hetzner/GitHub API or parse error, instead of deciding on empty counts
 - annotates wait-queue decisions with `::notice::` (runners of that size exist and will free up) or `::warning::` (starvation risk: no active VM of that size exists), plus a job-summary diagnostic block with the cap counts
@@ -70,6 +70,7 @@ Different tag types have very different resource needs, so `novatalks.core` uses
 | Tag substring | `base_ref` | `test_mode` | Size | Hetzner type | Why |
 | --- | --- | --- | --- | --- | --- |
 | `scan*` | any branch | — | `medium` | cx43 | runs [DAST](../security/sast-dast.md): postgres + redis + app + ZAP |
+| `apiscan*` | any branch | — | `medium` | cx43 | runs the authenticated API scan: postgres + redis + app + ZAP |
 | `build` | `main` / `master` / `development` | — | `medium` | cx43 | trunk builds run DAST |
 | `build` | any other branch | — | `small` | cx33 | lint + build only |
 | `unit-test` | — | `unit` | `medium` | cx43 | CPU-bound, no DB services |
@@ -78,7 +79,7 @@ Different tag types have very different resource needs, so `novatalks.core` uses
 
 When Hetzner has no capacity for the cx type in any of fsn1, nbg1 and hel1 (all three cx types were out on 2026-12-10), `nova.ci.hcloud-github-runner` creates its cpx twin with the same cores and memory: `cpx32`, `cpx42` or `cpx62`, about four times the hourly price (cx and cpx prices from the Hetzner API on 2026-12-10). The per-size count includes the twin, so the caps hold whichever type was created.
 
-`scan*` is matched first, and `unit-test` before the generic `test` check, so unit-only runs get `medium` while `int-test` and `full-test` get `large`.
+`scan*` and `apiscan*` are matched first, and `unit-test` before the generic `test` check, so unit-only runs get `medium` while `int-test` and `full-test` get `large`.
 
 **The `medium` branch for trunk builds exists for the DAST stack, not to make builds faster.** It mirrors the DAST gate exactly rather than approximating it: a `scan*` tag runs DAST on any branch and used to fall through to `small`, and a `build` tag only runs DAST when its `base_ref` is a trunk branch. `medium` is sized for the DAST stack — postgres, redis, the application and ZAP on one VM, the same load `int-test` already earns `large` for — so narrowing it back to feature-branch builds would leave trunk builds, the ones that actually run DAST, on `small`. Widening it to every `novatalks.core` build moves ordinary feature builds into the `medium` pool, where they start contending with unit-test runs.
 

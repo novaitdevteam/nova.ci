@@ -1,7 +1,7 @@
 interface:
   display_name: "Nova CI"
   short_description: "Maintain NovaTalks shared CI workflows"
-  default_prompt: "Use $nova-ci to update or review NovaTalks shared CI workflow routing."
+  default_prompt: "Use $nova-ci to change, review or debug NovaTalks shared CI: routing, builds, tests, runners, scanners and their docs."
 
 policy:
   allow_implicit_invocation: true
