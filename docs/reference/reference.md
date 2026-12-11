@@ -93,7 +93,7 @@ change is greppable from git history. They are records, not queues — the work 
 - [`CLAUDE.md`](../../CLAUDE.md) — canonical agent guidance for Claude Code and Codex
 - [`.claude/rules/`](../../.claude/rules/) — the invariants, one file per area, path-scoped so Claude Code loads each with the files it governs
 - [`AGENTS.md`](../../AGENTS.md) — Codex-compatible entry point, delegates to `CLAUDE.md`
-- [`.agents/skills/nova-ci/SKILL.md`](../../.agents/skills/nova-ci/SKILL.md) — portable Nova CI maintenance skill
+- [`.agents/skills/nova-ci/SKILL.md`](../../.agents/skills/nova-ci/SKILL.md) — portable Nova CI maintenance skill: a router (invariants, area map, checklists) with domain depth and recipes in its `references/` and a read-only timing script in `scripts/`
 - [`.claude/skills/nova-ci/SKILL.md`](../../.claude/skills/nova-ci/SKILL.md) — Claude Code mirror of the skill
 
 Keep them synchronized with these docs whenever CI behavior changes.

@@ -113,6 +113,12 @@ for var in ENCRYPTION_SECRET AUTH_JWT_SECRET; do
     esac
 done
 
+# No reset_dt on purpose: the function's own reset is what stops core/api's auth and env
+# leaking into the next caller's arm, which sets neither.
+dast_resolve_target novatalks.ui browser
+check "no leak: auth mode after core/api" "" "$DT_AUTH_MODE"
+check "no leak: extra-env after core/api" "" "$DT_EXTRA_ENV"
+
 # The telegram connector: a DB-backed token under its own header, no scheme prefix.
 reset_dt; dast_resolve_target nova.chatsconnector.telegram-client-api api
 check "telegram auth mode"       db-token           "$DT_AUTH_MODE"

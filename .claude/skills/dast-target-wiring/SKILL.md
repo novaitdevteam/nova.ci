@@ -3,23 +3,38 @@ name: dast-target-wiring
 description: Use when adding, verifying, or debugging a repository's entry in nova.ci's DAST target table (.github/actions/dast/targets.sh) — wiring a new repository or surface into dast-scan (ZAP baseline) or api-scan (authenticated ZAP), choosing an auth-mode, resolving a repository's real port/health-path/boot environment, or diagnosing a DAST "not-run"/boot-timeout loud skip for a specific repository.
 metadata:
   author: novatalks
-  version: '1.0.0'
+  version: '1.1.0'
 ---
 
 # DAST Target Wiring
 
-Wiring a repository into `.github/actions/dast/targets.sh` has been done five times. Each
-time it was re-derived from scratch, and each wrong guess cost a live CI run — booting the
-image, waiting for a timeout, and reading a loud skip that blamed the image for something the
-table got wrong. This skill exists so the sixth time is not that.
+Every arm in `.github/actions/dast/targets.sh` (count them with
+`grep -E '^        [a-z.-]+/(api|browser)\)' .github/actions/dast/targets.sh`) was once
+re-derived from scratch, and each wrong guess cost a live CI run — booting the image, waiting
+for a timeout, and reading a loud skip that blamed the image for something the table got
+wrong. This skill exists so the next one is not that.
+
+## Contents
+
+- Scope
+- The one rule everything else follows
+- The decisions every arm makes
+- Every `DT_*` field and who reads it
+- The auth modes, and `none`
+- Where required variables hide beyond the validation schema
+- Fake values must be structurally valid and obviously fake
+- When to say no
+- Procedure
+- Diagnose a `not run`
+- Reference
 
 ## Scope
 
 Use this for `.github/actions/dast/targets.sh`, `scripts/test-dast-targets.sh`, and the
 `Resolve DAST target` / `Resolve api-scan target` steps that consume it. It is a sub-skill of
-`nova-ci` — read `.agents/skills/nova-ci/SKILL.md`'s SAST/DAST section first for the invariants
-this table has to satisfy, and `references/dast-baseline.md` / `references/dast-api-scan.md`
-there for the mechanics each `DT_*` field feeds into.
+`nova-ci` — read the DAST invariants in `.claude/rules/code-scanning.md` (and
+`novatalks-core-exceptions.md`) first, and `.agents/skills/nova-ci/references/dast-baseline.md`
+/ `dast-api-scan.md` for the mechanics each `DT_*` field feeds into.
 
 ## The one rule everything else follows
 
@@ -30,7 +45,7 @@ controller at all — `/`, not `/health`) or boot environment (a `Joi` schema re
 `STORAGE_PATH`/`S3_*` vars whatsapp has no equivalent of). A guessed value does not crash: it
 scans the wrong thing and reports it clean, which is worse than not scanning.
 
-## The five things every arm decides
+## The decisions every arm makes
 
 | Field | Question it answers | Where to look |
 | --- | --- | --- |
@@ -40,10 +55,47 @@ scans the wrong thing and reports it clean, which is worse than not scanning.
 | `DT_AUTH_MODE` + its header/scheme/SQL/env-var | How does this repository's own auth guard decide a request is authenticated? | The guard/middleware itself (see auth modes below), never assumed from another connector. |
 | `DT_SPEC_PATH` (api-scan only) | Where is the OpenAPI/Swagger JSON served, and is it gated? | The Swagger setup call. If there is no spec at all, there is no api-scan arm — see "When to say no." |
 
-Every arm sets **every** `DT_*` variable, even ones with no consumer for that surface yet, so
-a stale value from the previous `case` branch can never leak forward.
+`dast_resolve_target` resets **every** `DT_*` variable to its default before the `case`, so
+an arm sets only what differs and a stale value from a previous call can never leak forward.
+Do not remove that reset line, and add a new field to it.
 
-## The five auth modes, and `none`
+## Every `DT_*` field and who reads it
+
+Generated from `targets.sh`'s reset line, `.github/actions/dast-target/action.yml` (which
+emits each as a step output) and the two actions' `env:` blocks. Surface: **B** = `dast`
+(browser: `dast-scan`, pentest browser step), **A** = `dast-api` (`api-scan`, pentest API
+step). "Build" names the build workflow's resolve step that bridges it: `Resolve DAST target`
+(B) or `Resolve api-scan target` (A); `ci-dast-pentest.yaml`'s `Resolve target` bridges all.
+
+| Field | Default | Meaning | Action input → `scan.sh` env | Surface |
+| --- | --- | --- | --- | --- |
+| `DT_PORT` | — | port the container listens on | `port` → `DAST_PORT` | B, A |
+| `DT_HEALTH_PATH` | — | path polled until any HTTP answer means "up" | `health-path` → `DAST_HEALTH_PATH` | B, A |
+| `DT_SPEC_PATH` | — | OpenAPI JSON path | `spec-path` → `DAST_SPEC_PATH` | A |
+| `DT_NEEDS_DB` | `false` | start postgres + redis first (`dast-api` always starts them) | `needs-db` → `DAST_NEEDS_DB` | B |
+| `DT_NEEDS_NATS` | `false` | start NATS + the `campaign` stream (`dast_bring_up_nats`) | `needs-nats` → `DAST_NEEDS_NATS` | B, A |
+| `DT_AUTH_MODE` | — | `login` / `db-token` / `db-insert` / `env-token` / `jwt-es256` / `none` | `auth-mode` → `DAST_AUTH_MODE` | A |
+| `DT_LOGIN_PATH` | — | login endpoint (`login`) | `login-path` → `DAST_LOGIN_PATH` | A |
+| `DT_AUTH_HEADER` | — | header the token goes in | `auth-header` → `DAST_AUTH_HEADER` | A |
+| `DT_AUTH_SCHEME_PREFIX` | — | e.g. `Bearer ` (trailing space kept by a heredoc output) | `auth-scheme-prefix` → `DAST_AUTH_PREFIX` | A |
+| `DT_TOKEN_SQL` | — | `SELECT` of a seeded token (`db-token`), or the tenant id (`jwt-es256`) | `token-sql` → `DAST_TOKEN_SQL` | A |
+| `DT_TOKEN_INSERT_SQL` | — | `INSERT` with `%TOKEN%` (`db-insert`) | `token-insert-sql` → `DAST_TOKEN_INSERT_SQL` | A |
+| `DT_TOKEN_ENV_VAR` | — | env var holding the accepted tokens (`env-token`) | `token-env-var` → `DAST_TOKEN_ENV_VAR` | A |
+| `DT_SETUP_COMMAND` | — | `docker exec` command after boot; empty when the entrypoint migrates and seeds | `setup-command` → `DAST_SETUP_CMD` | A |
+| `DT_SWAGGER_ENABLE` | `false` | app needs `SWAGGER_ENABLE=true` to serve the spec | `swagger-enable` → `DAST_SWAGGER_ENABLE` | A |
+| `DT_EXTRA_ENV` | — | `KEY=VALUE` lines for the app container (applied after `.env.example` / DB defaults) | `extra-env` → `DAST_EXTRA_ENV` | B, A |
+| `DT_UNSEEDED_ENV` | — | lines applied only when no `.env.example` could be seeded (pentest path) | `unseeded-env` → `DAST_UNSEEDED_ENV` | B |
+| `DT_ZAP_CONTEXT` | — | ZAP context file, used only under `scan-mode: full` (pentest) | `zap-context` → `DAST_ZAP_CONTEXT` | B |
+| `DT_PG_IMAGE` | — | postgres image override (empty: core 17.9, else 16) | `pg-image` → `PG_IMAGE` | A |
+| `DT_PRE_BOOT_COMMAND` | — | runner-side command after postgres, before the app (rag: `init-db.sql` + migrations) | `pre-boot-command` → `DAST_PRE_BOOT_CMD` | A |
+| `DT_JWT_CLAIMS` | — | static JWT claims JSON (`jwt-es256`) | `jwt-claims` → `DAST_JWT_CLAIMS` | A |
+| `DT_AUTH_PROBE_PATH` | — | one authenticated GET before ZAP; non-2xx is `not-run` | `auth-probe-path` → `DAST_AUTH_PROBE_PATH` | A |
+
+A new field is added in four places at once: the reset line, an arm, `dast-target/action.yml`
+(output + emit line), and the consuming action input / `scan.sh` — plus the resolve steps that
+pass it. `scripts/test-dast-targets.sh` checks emitted ↔ read in both directions.
+
+## The auth modes, and `none`
 
 Read the connector's own auth guard/middleware before picking one — do not pattern-match on
 what "looks like" a REST API:
@@ -153,15 +205,16 @@ Not every repository can be wired, and inventing an arm anyway is worse than ref
 2. **Read the health route and the production Helm chart** (`novatalks.charts`) for the real
    port and health path — chart wins over a code default when they disagree, since it is what
    is actually deployed.
-3. **Read the auth guard/middleware** to pick one of the five auth modes (or `none`), and read
+3. **Read the auth guard/middleware** to pick one of the auth modes above (or `none`), and read
    the exact header name, scheme prefix, and (for `db-token`/`db-insert`) the real table/column
    names and role value — copy nothing from a sibling connector without checking.
 4. **Check for an OpenAPI/Swagger spec** if wiring `api-scan`: find the `SwaggerModule.setup`
    call, note its path, and note whether serving it is gated behind an env var
    (`swagger-enable` input) or unconditional. No spec means no `api-scan` arm — see "When to
    say no."
-5. **Write the arm** in `.github/actions/dast/targets.sh`: set every `DT_*` variable
-   explicitly, and comment each non-obvious value with the file and reasoning that justifies
+5. **Write the arm** in `.github/actions/dast/targets.sh`: set every `DT_*` this
+   surface reads (the field table) — even one that equals its default, if the choice was
+   deliberate — and comment each non-obvious value with the file and reasoning that justifies
    it — the comment is what stops the next reader (or the next repository "expected to match
    this one") from re-deriving it from scratch, or worse, copying a value that happened to be
    wrong for a reason specific to this repository.
@@ -182,6 +235,44 @@ Not every repository can be wired, and inventing an arm anyway is worse than ref
    `targets.sh` took at least one such round; some of the harder ones (`novatalks.core`'s two
    arms, `novatalks.dialer`'s NATS consumer) took several, each about five minutes for the
    image to boot, fail, and report.
+
+## Diagnose a `not run`
+
+The report, job summary and notification all carry `⚠️ not run — <reason>`; the step log has
+the evidence (container logs, psql output). Match the reason to its cause:
+
+- [ ] **`postgres did not start` / `postgres never became ready in 60s`** — the postgres image
+      (`DT_PG_IMAGE`, or the repo default) is not one whose entrypoint starts Postgres; the log
+      prints `docker logs nova-pg`.
+- [ ] **NATS stream errors** — `DT_NEEDS_NATS` set for a repository whose subjects differ from
+      `dast_bring_up_nats`'s `campaign` stream.
+- [ ] **`the pre-boot command … failed`** — `DT_PRE_BOOT_COMMAND`; its output is above in the
+      log. It runs in the scanned repository's checkout, so it cannot work from the pentest
+      workflow (no product checkout there).
+- [ ] **`the image did not start` / `the application container refused to start`** — bad
+      `docker run` arguments; check `DT_EXTRA_ENV` lines for quoting.
+- [ ] **`the image did not come up within <n>s`** — the most common. In order: the container
+      log for a boot-time throw (a `getOrThrow`, a `Joi` schema, a third-party constructor — see
+      "Where required variables hide"); a fake value failing a validator (`@local`, see "Fake
+      values"); `DT_PORT` / `DT_HEALTH_PATH` against the chart; `DT_NEEDS_DB` / `DT_NEEDS_NATS`
+      against `main.ts`. A suffix `— and no .env.example was seeded…` means the pentest path:
+      the boot env must come from `DT_UNSEEDED_ENV`.
+- [ ] **`database setup failed`** — `DT_SETUP_COMMAND` ran and failed (output above); most
+      images self-seed, so the right value is usually empty.
+- [ ] **`the token INSERT failed`** / **`the tenant query failed / returned no id`** /
+      **`no auth token`** — `DT_TOKEN_INSERT_SQL` / `DT_TOKEN_SQL` against the real schema
+      (table, column, role value and case), or a login that returned nothing.
+- [ ] **`the app refused the scan's token (HTTP n on <path>)`** — `DT_AUTH_HEADER` /
+      `DT_AUTH_SCHEME_PREFIX` / `DT_JWT_CLAIMS` against the guard; never drop the probe to
+      get a run through.
+- [ ] **`the OpenAPI spec was empty — SWAGGER_ENABLE?`** — `DT_SWAGGER_ENABLE` or
+      `DT_SPEC_PATH`.
+- [ ] **`the scan ran <n>s, past its token's 300s lifetime`** (`jwt-es256`) — the scan is too
+      long for one token; do not raise the lifetime.
+
+The exact strings live in `.github/actions/dast/scan.sh` and `.github/actions/dast-api/scan.sh`
+(`grep -n 'not_run "' …`); trust those over this list. A red job (`❌ scanner failed`) is a
+different thing: ZAP itself broke, not the target.
 
 ## Reference
 

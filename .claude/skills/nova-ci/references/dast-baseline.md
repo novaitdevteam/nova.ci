@@ -1,10 +1,23 @@
 # DAST baseline (ZAP, `dast-scan`) — depth
 
-Referenced from `SKILL.md`'s "SAST and DAST Semantics" section. Read that section first.
+The reasoning behind the invariants in [`.claude/rules/code-scanning.md`](../../../../.claude/rules/code-scanning.md) (and `novatalks-core-exceptions.md` for core's arms). Read those first.
 This file covers the unauthenticated ZAP baseline/full scan run by the `dast` composite
 action from the build workflow (`dast-scan` job). See `references/dast-api-scan.md` for the
 authenticated `api-scan`, and `references/dast-live-and-pentest.md` for the two
 `workflow_dispatch`-only callers.
+
+## Contents
+
+- The four outcomes
+- Gates
+- Where the ZAP counts come from
+- Risk per rule
+- Triage registers and scan modes
+- Which repositories, and why
+- Things that live once, and must not be re-inlined
+- `.env.example` and boot environment
+- Reach and honesty
+- Test coverage
 
 ## The four outcomes
 
@@ -43,7 +56,7 @@ release. Each job carries `if: always() && …` so one failure swallows neither 
 nor the notifier.
 
 **Three reports, one release.** Each job upserts its own `.report` onto the existing
-`TRIVY.SCAN_<release>_<ref><suffix>_<sha>` prerelease (`softprops/action-gh-release@v2`
+`TRIVY.SCAN_<release>_<ref><suffix>_<sha>` prerelease (`softprops/action-gh-release`, v3
 appends by tag; job needs `contents: write`), plus a run-scoped artifact and a job summary.
 The `TRIVY.SCAN_` prefix is **historical** and stays — renaming breaks the stable URLs
 documented in `docs/security/container-scanning.md`, and one release per scanner triples the walk for
@@ -280,8 +293,8 @@ carries `DEFAULT_ADMIN_USER`/`DEFAULT_USER_PASSWORD` and the real S3 config;
 `ci-dast-pentest.yaml` runs in `nova.ci`, so that seeding is correctly skipped, and nothing
 filled the gap. `extra-env` was not the fix: `dast/scan.sh` applies it with `-e` *after*
 `--env-file`, so on the build workflow's own path — where the real `.env.example` is seeded —
-it would override novatalks.core's real S3 config with dummies, contradicting the R2/S3
-exception in `.claude/rules/novatalks-core-exceptions.md` and changing a scan that already works (`WARN-NEW: 2, PASS: 65`).
+it would override novatalks.core's real S3 config with dummies, contradicting the real
+`.env.example` it had just seeded and changing a scan that already works (`WARN-NEW: 2, PASS: 65`).
 `unseeded-env` is folded into `DAST_EXTRA_ENV` only inside the branch where `scan.sh` has
 already determined nothing was seeded (`scanned_repo != workspace_repo`) — a no-op on every
 existing caller, live only for the pentest workflow. Both

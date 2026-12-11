@@ -19,7 +19,7 @@ There is no `continue-on-error`.
 | `test_mode` | What runs | Trigger tag substring |
 | --- | --- | --- |
 | `unit` | unit tests only, no DB or Redis services | `unit-test` |
-| `integration` (default) | integration tests with postgres + redis:8 services (rag: pgvector, its `init-db.sql` and MinIO too) | `int-test` |
+| `integration` (default) | integration tests against Postgres and redis:8 containers (rag: pgvector, its `init-db.sql` and MinIO too) | `int-test` |
 | `both` | unit tests, then integration tests | `full-test` |
 
 The three substrings do not collide. In `both` mode the suites run sequentially — `integration-tests` has `needs: [unit-tests]` with a `!cancelled()` condition, so integration still runs when `unit-tests` was skipped (`integration` mode) or failed (`both` mode; the suites report independently), and a `full-test` run needs only one runner.
@@ -28,14 +28,15 @@ The workflow also has a `workflow_dispatch` trigger with a `test_mode` choice in
 
 ## Integration tests
 
-Integration tests run `npm run test:integration` (which already includes `--runInBand --forceExit --silent --verbose`) against redis:8 services shared across all steps. There is no `continue-on-error`; failures fail the job (they used to be masked). npm dependencies are cached via setup-node `cache: npm`.
+Integration tests run `npm run test:integration` (which already includes `--runInBand --forceExit --silent --verbose`) against Postgres and redis:8 started with `docker run` in the job (`🐘 Start Postgres + Redis`) — not `services:`, which start before any step and need Docker preinstalled on the runner image, and the self-hosted image has none. There is no `continue-on-error`; failures fail the job (they used to be masked). npm dependencies are cached via setup-node `cache: npm` here; the build workflow's `lint-and-unit` caches `node_modules` instead (see [Build pipeline](../pipeline/build-pipeline.md#dependency-and-jest-caches-lint-and-unit)).
 
-The Postgres service image is repository-aware:
+The Postgres image is repository-aware:
 
 - `novatalks.core` → official `postgres:17.9-trixie` (PG 17.9 on Debian trixie), matching the production major version
-- all other repositories (e.g. `novatalks.ui`) → `postgres:16`
+- `novatalks.rag` → `pgvector/pgvector:0.8.7-pg16`, with `--shm-size=1g` and database `rag`
+- all other repositories → `postgres:16`
 
-The `POSTGRES_*` env vars, `pg_isready` health check and `CREATE EXTENSION pgcrypto` step are identical everywhere.
+The `POSTGRES_*` env vars, the `pg_isready` wait and the `CREATE EXTENSION pgcrypto` step are identical everywhere.
 
 The suite runs with `NODE_ENV: test`, not `production`, and a `Generate boot secrets` step writes a fresh `ENCRYPTION_SECRET`, `AUTH_JWT_SECRET` and `SDK_AUTH_TOKEN_SECRET` (`openssl rand -hex 32`, masked) to `$GITHUB_ENV` before it, plus placeholder `LDAP_BIND_DN`/`LDAP_SEARCH_BASE` at `example.invalid` (NC2-2916). The example enables SDK auth and the ldap provider with those values blank. Since novatalks.core#278, the engine validates its environment at boot and refuses to start without both secrets. Its `.env.example` ships them blank on purpose. The same validation forbids `DATABASE_SYNCHRONIZE` under `production`, and the specs set it to rebuild the schema. With `production` and blank secrets, 43 of 45 suites failed at boot. `test` is in core's `NODE_ENV` enum. Two checks in core compare to `'production'` and are therefore off in this run: the session cookie's `secure` flag (`auth.service.ts`) and the `SWAGGER_ENABLE` gate (`main.ts`). The suite does not cover those two paths, and `staging` would behave the same.
 

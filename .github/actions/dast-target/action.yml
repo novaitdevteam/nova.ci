@@ -41,7 +41,7 @@ outputs:
     description: "Bring up a plain, unconfigured NATS server alongside the application"
     value: ${{ steps.resolve.outputs.needs_nats }}
   auth_mode:
-    description: "none | login | db-token | db-insert | env-token"
+    description: "none | login | db-token | db-insert | env-token | jwt-es256"
     value: ${{ steps.resolve.outputs.auth_mode }}
   login_path:
     description: "Login endpoint path (auth-mode: login)"

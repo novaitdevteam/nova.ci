@@ -1,9 +1,20 @@
 # DAST api-scan (authenticated ZAP) — depth
 
-Referenced from `SKILL.md`'s "SAST and DAST Semantics" section. Read that section first. See
+The reasoning behind the invariants in [`.claude/rules/code-scanning.md`](../../../../.claude/rules/code-scanning.md) (and `novatalks-core-exceptions.md` for core's arms). Read those first. See
 also `.agents/skills/dast-target-wiring/SKILL.md` for the procedure to wire a new repository
 into this table, and `references/dast-baseline.md` for the shared mechanics (tally parse,
 `0|1|2` exit ladder, `dast-common.sh`, `targets.sh`) this scan reuses.
+
+## Contents
+
+- What it does
+- The five auth modes
+- Safe vs. active mode
+- The seed identity
+- The `-z` replacer quoting bug
+- Each connector's auth model, verified independently
+- Reach and honesty
+- Test coverage
 
 ## What it does
 
