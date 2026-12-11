@@ -16,10 +16,10 @@ else
 fi
 
 # Global cap on concurrently existing dev-00-gh-runner-* Hetzner servers, across all
-# sizes. Defaults to 8 — the theoretical max of the per-size caps below (2 small +
-# 4 medium + 2 large). Env-overridable by callers. Tune this down just under the actual
-# Hetzner project server limit once that limit is known.
-MAX_TOTAL_RUNNERS="${MAX_TOTAL_RUNNERS:-8}"
+# sizes. Defaults to 10 — the sum of the per-size caps below (4 small + 4 medium +
+# 2 large). Env-overridable by callers. If Hetzner answers resource_limit_exceeded, the
+# hcloud action waits instead of failing; tune this down under the project limit then.
+MAX_TOTAL_RUNNERS="${MAX_TOTAL_RUNNERS:-10}"
 
 # Tag pushes carry no branch in GITHUB_REF, but the event payload does — and the build
 # workflow already derives SHORT_REF_NAME from the same field, so sizing and scanning
@@ -126,9 +126,12 @@ esac
 # 1083s of work and 1017s of gaps between jobs, with a 397s wait before dast-scan
 # alone. The fan-out is worth nothing without somewhere to fan out to, so this is 4.
 #
-# `small` and `large` have no such fan-out: small is one feature build at a time, and
-# large is int-test, which is one long job by construction. They stay at 2, where a
-# third VM would idle.
+# `small` is 4 because it is where the queue is: in 2026-11-25..12-09 small jobs spent
+# 2.4x their run time queueing, and in 72% of those queued minutes fewer than 2 small VMs
+# were up. Every pipeline takes its first job there (lint-and-unit, feature builds).
+#
+# `large` is int-test, one long job by construction, so it stays at 2, where a third VM
+# would idle.
 #
 # The E2E pool is 4. It was 2, on the reasoning that a third suite would only queue behind
 # the shared account the stand gives every run — true while every run needed the stand, and
@@ -141,6 +144,7 @@ esac
 # still costs. The pool counts and caps itself — MAX_TOTAL_RUNNERS becomes this number for
 # the E2E pool below — so raising it cannot take runners away from product builds.
 case "$REQUIRED_SIZE" in
+    small)  MAX_PER_SIZE="${MAX_SMALL_RUNNERS:-4}" ;;
     medium) MAX_PER_SIZE="${MAX_MEDIUM_RUNNERS:-4}" ;;
     e2e-*)  MAX_PER_SIZE="${MAX_E2E_RUNNERS:-4}" ;;
     *)      MAX_PER_SIZE="${MAX_PER_SIZE:-2}" ;;
@@ -355,7 +359,7 @@ fi
 # concurrent triggers can therefore both see room in the pool and both create
 # (check-then-act race). A short-TTL lock closes that window.
 #
-# The lock is a Hetzner placement group named runner-create-lock-<size>: placement
+# The lock is a Hetzner placement group named runner-create-lock-<size>-<slot>: placement
 # group names are unique per project, so POST /placement_groups is atomic (a
 # uniqueness_error means somebody else won). It lives in the same Hetzner project the
 # runner VMs are created in, written with the same HCLOUD_TOKEN every caller already
