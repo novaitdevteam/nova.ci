@@ -30,6 +30,7 @@ Every head SHA arrives through `opened` or `synchronize`, so marking a pull requ
 The switcher passes a synthetic `build_target` so lint targeting still resolves:
 
 - `novatalks.core` lints two targets per PR: `build-engine` and `build-reporting`. Unit tests run once — on the `build-engine` leg, skipped on `build-reporting` to avoid duplicate runs.
+- On a core tag, unit tests run only on builds of the engine: `build-engine`, `scan*` and `apiscan*`. The secondary images (`build-reporting`, `build-restore-historical`, `build-message-source-id`, `build-ai-token-envelope`, `build-ai-agent-worker`) report `⏭️ n/a (unit tests run on the build-engine build)`. The tests are the same for every image of one commit, and a tag batch runs concurrently, so before this each of them ran the whole suite again: in the two weeks to 2026-12-11, about 1.3 runner-hours. The cost: a commit tagged only with a secondary image gets no unit run; tag `build-engine` with it, or open a PR.
 - Other standard PR build repositories get `build_target: build`, so PR lint follows the same strategy as `build*` tags.
 
 ## Lint behavior

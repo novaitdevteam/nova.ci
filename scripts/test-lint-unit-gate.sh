@@ -42,7 +42,7 @@ else
         local name="$1"; : > "$WORK/out"
         LINT_PLAN_OUTCOME="$2" LINT_COMMAND="$3" LINT_OUTCOME="$4" \
         TEST_PLAN_OUTCOME="$5" UNIT_TEST_COMMAND="$6" UNIT_OUTCOME="$7" \
-        GITHUB_OUTPUT="$WORK/out" bash "$WORK/end.sh" > /dev/null 2>&1
+        UNIT_NA_REASON="${10:-}" GITHUB_OUTPUT="$WORK/out" bash "$WORK/end.sh" > /dev/null 2>&1
         local got_l got_u
         got_l="$(sed -n 's/^LINTER_CHECK=//p' "$WORK/out")"
         got_u="$(sed -n 's/^UNIT_CHECK=//p' "$WORK/out")"
@@ -63,6 +63,38 @@ else
     status "a failed lint plan is red, not n/a"       failure ""   skipped success unit success  "❌" "✅"
     status "a failed test plan is red, not n/a"       success lint success failure ""   skipped  "✅" "❌"
     status "a skipped plan (checkout failed) is red"  skipped ""   skipped skipped ""   skipped  "❌" "❌"
+    # A target that leaves unit tests to another build says so, instead of "not configured".
+    status "a plan's n/a reason reaches the status"   success lint success success ""   skipped  "✅" \
+        "⏭️ n/a (unit tests run on the build-engine build)" "unit tests run on the build-engine build"
+fi
+
+# --- unit plan per novatalks.core target, from the workflow's own script -------------
+# Unit tests are the same for every core image of one commit, and a tag batch
+# (build-engine, build-reporting, build-ai-*) runs concurrently, so only the engine
+# build runs them. scan*/apiscan* build the engine too.
+jq_job '.job.steps[] | select(.name == "Resolve test plan") | .run // empty' > "$WORK/plan.sh"
+if [ ! -s "$WORK/plan.sh" ]; then
+    fail "Resolve test plan has a run block"
+else
+    # plan <repo> <target> <want unit_test_command> <want unit_na_reason>
+    plan() {
+        : > "$WORK/out"
+        REPO_NAME="$1" BUILD_TARGET="$2" GITHUB_OUTPUT="$WORK/out" bash "$WORK/plan.sh" > /dev/null 2>&1
+        # Last write wins, as in GitHub: the script writes every key empty first.
+        last() { awk -v k="$1<<EOF" '$0==k{f=1;v="";next} /^EOF$/{if(f)r=v;f=0;next} f{v=v (v==""?"":"\n") $0} END{printf "%s",r}' "$WORK/out"; }
+        local cmd reason
+        cmd="$(last unit_test_command)"
+        reason="$(last unit_na_reason)"
+        if [ "$cmd" = "$3" ] && [ "$reason" = "$4" ]; then ok "$1 $2: unit [${3:-none}]"
+        else fail "$1 $2: unit [${3:-none}]" "unit_test_command [$cmd] want [$3], unit_na_reason [$reason] want [$4]"; fi
+    }
+    ON_ENGINE="unit tests run on the build-engine build"
+    for t in build-engine scan-sense_2026r4 apiscan-x; do plan novatalks.core "$t" "npm run test:unit" ""; done
+    for t in build-reporting build-restore-historical build-message-source-id build-ai-token-envelope build-ai-agent-worker; do
+        plan novatalks.core "$t" "" "$ON_ENGINE"
+    done
+    plan nova.botflow build "npm test" ""
+    plan novatalks.ui build "" ""
 fi
 
 # --- wiring -------------------------------------------------------------------------
@@ -96,7 +128,7 @@ done
 # The end step's inputs must come from the right steps: the script above is only as
 # right as what feeds it (UNIT_OUTCOME from the install step would read core's skipped
 # install as a red test run, and flowrunner's failed tests as green).
-want_env='{"LINT_COMMAND":"${{ steps.lint_plan.outputs.lint_command }}","LINT_OUTCOME":"${{ steps.linter.outcome }}","LINT_PLAN_OUTCOME":"${{ steps.lint_plan.outcome }}","TEST_PLAN_OUTCOME":"${{ steps.test_plan.outcome }}","UNIT_OUTCOME":"${{ steps.unit.outcome }}","UNIT_TEST_COMMAND":"${{ steps.test_plan.outputs.unit_test_command }}"}'
+want_env='{"LINT_COMMAND":"${{ steps.lint_plan.outputs.lint_command }}","LINT_OUTCOME":"${{ steps.linter.outcome }}","LINT_PLAN_OUTCOME":"${{ steps.lint_plan.outcome }}","TEST_PLAN_OUTCOME":"${{ steps.test_plan.outcome }}","UNIT_NA_REASON":"${{ steps.test_plan.outputs.unit_na_reason }}","UNIT_OUTCOME":"${{ steps.unit.outcome }}","UNIT_TEST_COMMAND":"${{ steps.test_plan.outputs.unit_test_command }}"}'
 got_env="$(jq -cS '.job.steps[] | select(.name == "End Lint and Unit Step") | .env' "$WORK/job.json")"
 if [ "$got_env" = "$(jq -cS . <<<"$want_env")" ]; then ok "End Lint and Unit Step reads each outcome from the right step"
 else fail "End Lint and Unit Step reads each outcome from the right step" "env: $got_env"; fi

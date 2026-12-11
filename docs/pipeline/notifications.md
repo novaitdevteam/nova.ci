@@ -9,7 +9,7 @@ Notifier jobs use [`action-cond/action.yml`](../../.github/actions/action-cond/a
 The build message carries:
 
 - `ESLinter Check Status:` — ✅ / ❌, or `⏭️ n/a (no lint configured)` when the repository has no lint plan
-- `Unit Tests Status:` — ✅ passed, ❌ failed, or `⏭️ n/a (no unit tests configured)` when the repository has no unit test plan, so a repo without tests is never reported as if its tests passed
+- `Unit Tests Status:` — ✅ passed, ❌ failed, or `⏭️ n/a (no unit tests configured)` when the repository has no unit test plan (or `⏭️ n/a (unit tests run on the build-engine build)` on a core secondary-image tag), so a repo without tests is never reported as if its tests passed
 - a **Trivy line** color-coded by worst severity — `🔴 CRITICAL found!`, `🟠 HIGH found`, `🟢 clean`, plus `❌ FAILED` under a fail mode or `⏭️ skipped` when no scan ran — with CRITICAL/HIGH counts and the report download link
 - a **SAST line** — `🔍 SAST (Semgrep): 🟢 clean · <n> medium · <n> low`, `🟠 HIGH found · <n> high · <n> medium · <n> low` (by Semgrep's own severity mapping; only High is a finding, Medium stays counted and listed), `❌ scan failed — <reason>`, or `⏭️ skipped (no build to scan)` — with the report download link
 - a **dependency line** — `📚 Deps (Trivy fs + OSV): 🟢 clean — Trivy and OSV both parsed a lockfile and found nothing`, `🟡 <n> finding(s) — Trivy <n>, OSV <n>`, `⚠️ no lockfile found — nothing was checked`, `❌ scan failed — <reason>`, or `⏭️ skipped (not a trunk build or scan* tag)`. The clean wording names *both* tools having parsed something on purpose, and `no lockfile found` is its own state rather than a zero: a repository nobody could scan and a repository with nothing to find produce the same count and must not produce the same line
