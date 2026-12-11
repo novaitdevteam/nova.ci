@@ -187,9 +187,15 @@ expect "Restore node_modules runs for npm ci installs" "$(step 'Restore node_mod
 expect "Restore node_modules uses the pinned restore action" "$(step 'Restore node_modules' uses)" \
     "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
 nm_with="$(step 'Restore node_modules' with)"
-expect "node_modules key: exact lockfile hash and Node version, no restore-keys" \
-    "$(jq -cS . <<<"$nm_with")" \
-    "$(jq -cS . <<<'{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path) }}","path":"node_modules"}')"
+# package.json is in the key too: a dependency edit without a lockfile update must
+# reach `npm ci` and fail its sync check, and a changed root postinstall must not
+# restore a tree it never produced.
+nm_want="$(cat <<'JSON'
+{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}","path":"node_modules"}
+JSON
+)"
+expect "node_modules key: exact lockfile + package.json hash and Node version, no restore-keys" \
+    "$(jq -cS . <<<"$nm_with")" "$(jq -cS . <<<"$nm_want")"
 
 expect "lint install is skipped on an exact node_modules hit" "$(step 'Install deps for lint' if | norm)" \
     "\${{ steps.lint_plan.outputs.install_command != '' && steps.nm_restore.outputs.cache-hit != 'true' }}"
@@ -201,11 +207,27 @@ if [ "$(idx 'Install deps for lint')" -lt "$(idx 'Save node_modules')" ] && [ "$
     ok "node_modules is saved after the install and before lint"
 else fail "node_modules is saved after the install and before lint"; fi
 
+# Every `npm ci` lint plan must name a lockfile, or the key hashes nothing.
+jq_job '.job.steps[] | select(.name == "Resolve lint plan") | .run // empty' > "$WORK/lint.sh"
+repos="$(grep -oE '^ {2}[a-z][a-z0-9.|-]+\)' "$WORK/lint.sh" | tr -d ' )' | tr '|' '\n' | sort -u)"
+nm_bad="" nm_n=0
+for r in $repos; do
+    : > "$WORK/out"
+    REPO_NAME="$r" REF_NAME=build GITHUB_OUTPUT="$WORK/out" bash "$WORK/lint.sh" > /dev/null 2>&1
+    if [ "$(last install_command)" = "npm ci" ]; then
+        nm_n=$((nm_n + 1)); [ -n "$(last cache_dependency_path)" ] || nm_bad="$nm_bad $r"
+    fi
+done
+if [ "$nm_n" -ge 7 ] && [ -z "$nm_bad" ]; then ok "all $nm_n npm ci lint plans name a lockfile for the node_modules key"
+else fail "every npm ci lint plan names a lockfile for the node_modules key" "npm ci plans: $nm_n, without a lockfile:$nm_bad"; fi
+
 # Jest's transform cache: a fresh VM ran core's unit suite in 64 s, a warm one in 30 s.
 expect "Locate jest cache has id jest_dir" "$(step 'Locate jest cache' id)" "jest_dir"
 expect "Locate jest cache runs only where unit tests will" "$(step 'Locate jest cache' if | norm)" \
     "\${{ !cancelled() && steps.test_plan.outputs.jest_cache == 'true' && steps.test_plan.outputs.unit_test_command != '' && steps.unit_install.outcome != 'failure' }}"
-expect "Restore jest cache needs a located directory" "$(step 'Restore jest cache' if | norm)" "\${{ steps.jest_dir.outputs.dir != '' }}"
+# Without !cancelled() an advisory red lint would skip the restore, and the save would
+# then run with an empty key: the jest cache silently off whenever lint is red.
+expect "Restore jest cache runs after a red lint, needs a located directory" "$(step 'Restore jest cache' if | norm)" "\${{ !cancelled() && steps.jest_dir.outputs.dir != '' }}"
 expect "jest cache key: lockfile hash, exact" "$(jq -cS . <<<"$(step 'Restore jest cache' with)")" \
     "$(jq -cS . <<<'{"key":"jest-${{ runner.os }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path) }}","path":"${{ steps.jest_dir.outputs.dir }}"}')"
 expect "Save jest cache after the tests ran, pass or fail" "$(step 'Save jest cache' if | norm)" \

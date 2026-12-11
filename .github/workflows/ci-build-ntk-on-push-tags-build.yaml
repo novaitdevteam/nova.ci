@@ -263,15 +263,18 @@ jobs:
         run: |
           eval "$PLAN_COMMAND"
 
-      # Exact key only (lockfile hash + Node version): a near-miss restore would leave a
-      # node_modules that does not match the lockfile, and `npm ci` deletes it anyway.
+      # Exact key only (lockfile + package.json hash, Node version): a near-miss restore would
+      # leave a node_modules that does not match the lockfile, and `npm ci` deletes it anyway.
+      # package.json is in the key so a dependency edit without a lockfile update still
+      # reaches `npm ci` and fails its sync check, and a changed root postinstall cannot
+      # restore a tree it never produced.
       - name: Restore node_modules
         id: nm_restore
         if: ${{ steps.lint_plan.outputs.install_command == 'npm ci' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path) }}
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}
 
       - name: Install deps for lint
         timeout-minutes: 15
@@ -334,9 +337,13 @@ jobs:
 
       # shortcut: one entry per ref and lockfile, never refreshed until the lockfile changes,
       # so it slowly goes stale as the source changes; key on the commit if hits drop.
+      # Every branch that pushes a tag shares that tag's entry, as reused VMs already share
+      # /tmp/jest_*: this job holds no secrets and only ever reports, so a tampered entry can
+      # mislead its status, not reach an image or a credential.
+      # !cancelled(): an advisory red lint must not switch the cache off.
       - name: Restore jest cache
         id: jest_restore
-        if: ${{ steps.jest_dir.outputs.dir != '' }}
+        if: ${{ !cancelled() && steps.jest_dir.outputs.dir != '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.jest_dir.outputs.dir }}
