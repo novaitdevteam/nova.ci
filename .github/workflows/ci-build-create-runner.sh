@@ -370,9 +370,12 @@ fi
 # the lock machinery itself fails OPEN (proceed without the lock, with a ::warning::):
 # an API problem must degrade to the small race window, never block all creation.
 RUNNER_LOCK_TTL_SECONDS="${RUNNER_LOCK_TTL_SECONDS:-60}"
-# Keyed by size, and the E2E sizes are their own names, so the pools cannot block
+# One lock per slot: runner-create-lock-<size>-<k> guards the k-th VM of a size. A run
+# starts at the slot after the VMs Hetzner already lists and moves up while slots are
+# held, so runs that start together each create a VM up to the cap instead of all but
+# one waiting out the TTL. One lock per size made 64 of 358 decisions wait with 0-1 VMs
+# up (2026-11-25..12-09). The E2E sizes are their own names, so the pools cannot block
 # each other's creates.
-LOCK_NAME="runner-create-lock-$REQUIRED_SIZE"
 HC_API_BODY=$(mktemp)
 
 # hcloud_api METHOD PATH [JSON_PAYLOAD] -> sets HC_API_CODE; response body in $HC_API_BODY
@@ -447,7 +450,12 @@ acquire_create_lock() {
 }
 
 if [ "$TOTAL_SIZE" -lt "$MAX_PER_SIZE" ]; then
-    if acquire_create_lock; then
+    LOCKED=no
+    for ((SLOT = TOTAL_SIZE; SLOT < MAX_PER_SIZE; SLOT++)); do
+        LOCK_NAME="runner-create-lock-$REQUIRED_SIZE-$SLOT"
+        if acquire_create_lock; then LOCKED=yes; break; fi
+    done
+    if [ "$LOCKED" = yes ]; then
         echo "Create new runner ($REQUIRED_SIZE)"
         echo "runner_size=$REQUIRED_TYPE" >> "$GITHUB_OUTPUT"
         # %3N (milliseconds) is GNU date only -- fine on the ubuntu runners this runs on.
@@ -455,8 +463,8 @@ if [ "$TOTAL_SIZE" -lt "$MAX_PER_SIZE" ]; then
         echo "runner_labels=$REQUIRED_SIZE" >> "$GITHUB_OUTPUT"
         echo "runner_need=true" >> "$GITHUB_OUTPUT"
     else
-        echo "Create lock held → wait queue"
-        wait_queue "another run took the $REQUIRED_SIZE create lock moments ago" notice
+        echo "Every create slot below the cap is held → wait queue"
+        wait_queue "other runs took every free $REQUIRED_SIZE create slot moments ago" notice
     fi
 else
     echo "Limit reached → do nothing (wait queue)"

@@ -37,8 +37,19 @@ case "$url" in
     *api.github.com/orgs/*)                  emit "$SHIM_RUNNERS" ;;
     *api.hetzner.cloud/v1/placement_groups*)
         case "$method" in
-            GET)    emit "${SHIM_PG_GET:-{\"placement_groups\":[]\}}"; printf '%s' "${SHIM_PG_GET_CODE:-200}" ;;
-            POST)   emit "${SHIM_PG_POST:-{\}}";                       printf '%s' "${SHIM_PG_POST_CODE:-201}" ;;
+            GET)
+                # SHIM_PG_HELD lists lock names another run holds right now (fresh epoch);
+                # every other name answers SHIM_PG_GET.
+                name="${url##*name=}"
+                if [ -n "${SHIM_PG_HELD:-}" ] && [[ " $SHIM_PG_HELD " == *" $name "* ]]; then
+                    emit "{\"placement_groups\":[{\"id\":9,\"labels\":{\"epoch\":\"$(date +%s)\"}}]}"; printf '%s' 200
+                else
+                    emit "${SHIM_PG_GET:-{\"placement_groups\":[]\}}"; printf '%s' "${SHIM_PG_GET_CODE:-200}"
+                fi ;;
+            POST)
+                # Record which lock the script took, so a scenario can assert the slot.
+                for a in "${args[@]}"; do case "$a" in '{'*) jq -r .name <<<"$a" >>"${SHIM_PG_LOG:-/dev/null}" ;; esac; done
+                emit "${SHIM_PG_POST:-{\}}";                       printf '%s' "${SHIM_PG_POST_CODE:-201}" ;;
             *)      emit '{}';                                         printf '%s' 204 ;;
         esac
         ;;
@@ -439,6 +450,68 @@ check "waits while another run holds the create lock" \
     refs/tags/build-NC2-1 novatalks.ui \
     'runner_need=false
 runner_labels=small'
+
+# Per-slot create locks: slot k is the k-th VM of a size, and the first slot a run
+# tries is the count of that size's VMs Hetzner already lists. A held slot sends the run
+# to the next one, so two runs that both see an empty pool create two VMs instead of
+# one creating and the other waiting out the lock TTL. The cap still bounds the slots.
+locked() { # locked <name> <expected-lock-taken-or-empty> -- check args...
+    local name="$1" want="$2"; shift 3
+    : >"$WORK/pg.log"
+    SHIM_PG_LOG="$WORK/pg.log" check "$name" "$@"
+    if [ "$(tr '\n' ' ' <"$WORK/pg.log" | sed 's/ $//')" != "$want" ]; then
+        echo "FAIL $name — lock taken: '$(tr '\n' ' ' <"$WORK/pg.log")', want '$want'"; failed=$((failed + 1))
+    fi
+}
+
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
+locked "an empty pool takes slot 0" runner-create-lock-small-0 -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
+
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) SHIM_PG_HELD="runner-create-lock-small-0" \
+locked "slot 0 held: takes slot 1 and creates instead of waiting" runner-create-lock-small-1 -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
+
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running) \
+SHIM_RUNNERS=$(runners dev-00-gh-runner-a:online:true:small) \
+locked "one small VM up: the first slot tried is 1" runner-create-lock-small-1 -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=small
+runner_need=true'
+
+SHIM_SERVERS=$(servers dev-00-gh-runner-a:cx33:running) \
+SHIM_RUNNERS=$(runners dev-00-gh-runner-a:online:true:small) \
+SHIM_PG_HELD="runner-create-lock-small-1" \
+locked "never takes a slot at the cap: slot 1 held, cap 2 → wait" "" -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_need=false
+runner_labels=small'
+
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
+SHIM_PG_HELD="runner-create-lock-small-0 runner-create-lock-small-1" \
+locked "every slot below the cap held → wait" "" -- \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_need=false
+runner_labels=small'
+
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
+SHIM_PG_HELD="runner-create-lock-small-0 runner-create-lock-small-1" \
+locked "build-pool locks never block the E2E pool" runner-create-lock-e2e-small-0 -- \
+    refs/heads/main novatalks.tests \
+    'runner_size=cx33
+runner_name=<generated>
+runner_labels=e2e-small
+runner_need=true'
 
 SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
 SHIM_PG_GET='{"placement_groups":[{"id":7,"labels":{"epoch":"1000000000"}}]}' \
