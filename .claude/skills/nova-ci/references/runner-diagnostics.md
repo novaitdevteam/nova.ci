@@ -76,7 +76,9 @@ Read them together:
 `Create Hetzner Cloud runner` logs `Attempt N/360: <code> for <type> in <location>` every 10 s:
 
 - `resource_unavailable` — out of capacity. The action walks `fsn1,nbg1,hel1`, then the cpx
-  twin in the same locations. If both lines are out everywhere (check `server_types` above),
+  twin in the same locations. Hetzner can also accept the server and fail its `create_server`
+  action ~20 s later (`Hetzner accepted the server, then its create_server action failed`);
+  since hcloud#6 that moves on the same way instead of waiting 5 min for a server that is gone. If both lines are out everywhere (check `server_types` above),
   it is a Hetzner shortage: wait. After 360 attempts it fails and the build falls back to
   `nova-arc`.
 - `resource_limit_exceeded` — the project's server limit. The action does not move. The
