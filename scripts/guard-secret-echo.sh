@@ -74,6 +74,7 @@ if [ "${1:-}" = "--self-test" ]; then
     # the redacted read this repository actually uses
     check allow "sed 's/=.*/=<redacted>/' .env"
     check allow 'set -a; . ./.env; set +a'
+    check allow "token=\$(grep -m1 '^outline_token=' .env | cut -d= -f2-)"
     check allow 'source .env && curl -H "Authorization: Bearer $outline_token" https://x'
     check allow 'cat .env.example'
     check allow 'cat .env.template'
@@ -114,8 +115,12 @@ if is_blocked "$cmd"; then
 Blocked: this would print a secrets file into the transcript, where it cannot be recalled.
 
 Read it without exposing values:
-    sed 's/=.*/=<redacted>/' .env        # key names only
-    set -a; . ./.env; set +a             # load into variables, print nothing
+    sed 's/=.*/=<redacted>/' .env                     # key names only
+    KEY=$(grep -m1 '^KEY=' .env | cut -d= -f2-)       # one value into a variable, print nothing
+
+Do not source a .env you have not checked: an unquoted multi-line value (a private
+key) makes the shell run each leftover line, and every "command not found" error
+prints a piece of it. That leaked an SSH key on 2026-12-11.
 
 If you need a value, use it from the variable — never echo it. If one has already
 reached the transcript, say so plainly and tell the user to rotate it.
