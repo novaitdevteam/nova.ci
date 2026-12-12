@@ -28,7 +28,9 @@ env:
   DATABASE_PORT: 5432
   DATABASE_USERNAME: postgres
   DATABASE_PASSWORD: password
-  DATABASE_NAME: db_name
+  # novatalks.core's integration setup refuses any DATABASE_NAME not ending in _test, because every
+  # spec runs sync({ force: true }) and drops every table (test/setup-integration-db.ts).
+  DATABASE_NAME: novatalks_test
 
 jobs:
   delete-tag:
