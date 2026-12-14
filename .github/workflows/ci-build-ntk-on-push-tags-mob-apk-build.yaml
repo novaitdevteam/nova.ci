@@ -72,6 +72,9 @@ jobs:
 
       - name: 💿 Setup Android SDK
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          # v3.2.2 defaults to "tools platform-tools"; Google removed the "tools" package (fixed upstream in v4.0.2, android-actions/setup-android#538)
+          packages: platform-tools
 
       - name: Generating Release Key From Secrets
         env:
