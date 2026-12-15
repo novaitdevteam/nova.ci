@@ -1,4 +1,4 @@
-name: CI Build NTK Moblie Apps on Push TAG
+name: CI Build NTK Mobile APK (public) on Push TAG
 on:
   workflow_call:
     inputs:
@@ -18,7 +18,7 @@ jobs:
       SHORT_REF_NAME: ${{ steps.prep.outputs.SHORT_REF_NAME }}
       RELEASE: ${{ steps.prep.outputs.RELEASE }}
     steps:
-      - name: Remote Checkout Master
+      - name: Remote Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ contains(github.ref_name, 'build') && endsWith( github.ref_name, 'apk' ) }}
         with:
@@ -67,7 +67,7 @@ jobs:
           if [[ ${GITHUB_REF_TYPE} == 'branch' ]]; then
             echo "SHORT_REF_NAME=${GITHUB_REF_NAME//[^A-Za-z0-9_.-]/-}" | tee -a "$GITHUB_ENV" "$GITHUB_OUTPUT"
           else
-            echo "SHORT_REF_NAME=$(echo "${BASE_REF}" | cut -d "/" -f3 | sed 's#[^A-Za-z0-9_.-]#-#g')" | tee -a "$GITHUB_ENV" "$GITHUB_OUTPUT"
+            echo "SHORT_REF_NAME=$(printf '%s' "${BASE_REF#refs/heads/}" | sed 's#[^A-Za-z0-9_.-]#-#g')" | tee -a "$GITHUB_ENV" "$GITHUB_OUTPUT"
           fi
 
       - name: Set new vars
@@ -112,7 +112,7 @@ jobs:
         run: |
           keytool -genkey -dname "cn=NovaitDevTeam, ou=IT, o=NovaIT, l=Kyiv, st=Kyiv, c=UA" -v -keystore ./release-key.keystore -alias ntk-ui-lite-release-key -keyalg RSA -keysize 2048 -validity 20000 -storepass android -keypass android
 
-      - name: Displaying debug.keystore file
+      - name: Display release keystore
         working-directory: ./novatalks.ui-lite
         run: |
           keytool -list -v -keystore ./release-key.keystore -alias ntk-ui-lite-release-key -storepass android -keypass android
