@@ -121,6 +121,8 @@ Self-hosted runner images do not ship the full Android toolchain, so both workfl
 - write `src-capacitor/android/local.properties` with `sdk.dir=<resolved-sdk-path>`
 - locate `apksigner` under the resolved SDK and sign the APK/AAB with it
 
+Release names carry the branch the tag was pushed from, with `refs/heads/` stripped and every other character outside `[A-Za-z0-9_.-]` turned into `-` (the same rule the image build uses): a tag on `feature/ui-lite-modernization` builds `NTK.UI-LITE_<release>_feature-ui-lite-modernization_<sha>`. The internal workflow then publishes the APK as a pre-release in `novatalks.mobile`. A failure there reds the build. A rebuild of the same commit reuses the existing pre-release and uploads the APK only if it is missing.
+
 ---
 
 [← How a trigger is routed](routing.md) · [Docs index](../README.md) · [Runners →](runners.md)

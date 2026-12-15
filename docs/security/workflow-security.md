@@ -118,19 +118,22 @@ check fails on anything else.
 upload-artifact 7, cache 6 and action-gh-release 3 were merged. All four run on Node 24,
 which needs runner 2.327.1 or newer. Every runner here is on 2.337.0 or newer: the ARC
 image is pinned there, Hetzner VMs install the latest agent at boot, and the legacy
-controller was patched the same day. `android-actions/setup-android` 4 (#73) is **held
+controller was patched the same day. `android-actions/setup-android` 4 (#73) was **held
 on purpose**. Its only callers are the two APK workflows. #68 and #69 rewrote both of them, and
-neither has run since, so a red first run after a merge could not be blamed on the bump
-or on the rewrite. It waits for one green `build-apk` on current `main`.
-`actions/setup-java` 6 (#81) waits for the same run, for the same reason.
+neither had run since, so a red first run after a merge could not be blamed on the bump
+or on the rewrite. It waited for one green `build-apk` on current `main`.
+`actions/setup-java` 6 (#81) waited for the same run, for the same reason. That run came on
+2026-12-15 ([novatalks.ui-lite run 49498533787](https://github.com/novaitdevteam/novatalks.ui-lite/actions/runs/49498533787),
+after #123), so the APK-only bumps are unblocked. Merge them one at a time, each followed by
+a `build-apk` run, so a red run names its bump.
 
 **`gradle/actions` stops at v5.** Version 6 moved caching into `gradle-actions-caching`,
 a proprietary component. Upgrading means accepting Gradle's
 [Terms of Use](https://gradle.com/legal/terms-of-use/) ([announcement](https://blog.gradle.org/github-actions-for-gradle-v6)).
 That is a licensing decision for the organisation, so
 [`dependabot.yml`](../../.github/dependabot.yml) ignores `>= 6` and #80 was closed
-unmerged. Dependabot still proposes v5 releases. Like every APK-only bump, those wait
-for a green `build-apk`.
+unmerged. Dependabot still proposes v5 releases. Like every APK-only bump, each one is
+proven by a `build-apk` run after it merges.
 
 ## The caller template: an accepted exception
 
