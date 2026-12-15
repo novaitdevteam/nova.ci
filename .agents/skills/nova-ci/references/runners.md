@@ -169,6 +169,6 @@ an unknown value or a push/PR falls back to the small size, never up.
   `22.22.0` or newer (Quasar/Icongenie require it) and must not assume the self-hosted image
   has Android tooling: install `zip` and `unzip` before Gradle setup; resolve the SDK from
   `ANDROID_SDK_ROOT` or `ANDROID_HOME` with the common self-hosted fallbacks; `sdkmanager`
-  installs `platform-tools`, `platforms;android-35` and `build-tools;35.0.0`; write
+  installs `platform-tools`, `platforms;android-35`, `platforms;android-36` and `build-tools;35.0.0` on JDK 21; write
   `src-capacitor/android/local.properties` with the resolved `sdk.dir`; locate and use
   `apksigner` under that SDK.
