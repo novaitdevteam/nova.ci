@@ -124,8 +124,11 @@ neither had run since, so a red first run after a merge could not be blamed on t
 or on the rewrite. It waited for one green `build-apk` on current `main`.
 `actions/setup-java` 6 (#81) waited for the same run, for the same reason. That run came on
 2026-12-15 ([novatalks.ui-lite run 49498533787](https://github.com/novaitdevteam/novatalks.ui-lite/actions/runs/49498533787),
-after #123), so the APK-only bumps are unblocked. Merge them one at a time, each followed by
-a `build-apk` run, so a red run names its bump.
+after #123). The three APK-only bumps were then merged the same day, one at a time, each
+followed by a green `build-apk` run, so a red run would have named its bump: setup-gradle
+5.0.2 (#89), setup-java 6.3.0 (#125, superseding #81), then setup-android 4.0.4 (superseding
+#73). setup-android 4 installs only `platform-tools` by default, so the workflows pass no
+`packages:`; 3.x also asked for the `tools` package, which Google removed (#123).
 
 **`gradle/actions` stops at v5.** Version 6 moved caching into `gradle-actions-caching`,
 a proprietary component. Upgrading means accepting Gradle's
