@@ -117,7 +117,7 @@ Mobile APK workflows use Node.js `22.22.0` so current Quasar/Icongenie tooling s
 Self-hosted runner images do not ship the full Android toolchain, so both workflows install `zip` and `unzip` before Gradle setup (`unzip` is required by `gradle/actions/setup-gradle`, `zip` packages release artifacts) and then:
 
 - resolve the Android SDK from `ANDROID_SDK_ROOT` or `ANDROID_HOME`, falling back to common self-hosted runner locations, and export it back to both variables
-- install `platform-tools`, `platforms;android-35` and `build-tools;35.0.0` with `sdkmanager`
+- install `platform-tools`, `platforms;android-35`, `platforms;android-36` (Capacitor 8 compiles against 36) and `build-tools;35.0.0` with `sdkmanager`, on JDK 21 (Capacitor 7+ requires it)
 - write `src-capacitor/android/local.properties` with `sdk.dir=<resolved-sdk-path>`
 - locate `apksigner` under the resolved SDK and sign the APK/AAB with it
 

@@ -147,7 +147,7 @@ jobs:
             echo "sdkmanager not found in PATH for Android SDK directory: $android_sdk" >&2
             exit 1
           fi
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0"
           apksigner="$(find "$android_sdk" -name apksigner -type f | head -n 1)"
           if [[ -z "$apksigner" ]]; then
             echo "apksigner not found under Android SDK directory: $android_sdk" >&2
