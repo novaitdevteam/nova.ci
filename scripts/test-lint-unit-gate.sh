@@ -190,8 +190,10 @@ nm_with="$(step 'Restore node_modules' with)"
 # package.json is in the key too: a dependency edit without a lockfile update must
 # reach `npm ci` and fail its sync check, and a changed root postinstall must not
 # restore a tree it never produced.
+# npm installs a dependency of a local `file:` package next to that package when the root has
+# another version of it (botflow's redis), so the root directory alone is not the install.
 nm_want="$(cat <<'JSON'
-{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}","path":"node_modules"}
+{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json', 'src/*/package.json') }}","path":"node_modules\nsrc/*/node_modules\n"}
 JSON
 )"
 expect "node_modules key: exact lockfile + package.json hash and Node version, no restore-keys" \
@@ -202,7 +204,7 @@ expect "lint install is skipped on an exact node_modules hit" "$(step 'Install d
 expect "Save node_modules saves only a fresh, successful install" "$(step 'Save node_modules' if | norm)" \
     "\${{ $NPMCI && steps.nm_restore.outputs.cache-hit != 'true' && steps.lint_install.outcome == 'success' }}"
 expect "Save node_modules writes the key it restored" "$(jq -cS . <<<"$(step 'Save node_modules' with)")" \
-    "$(jq -cS . <<<'{"key":"${{ steps.nm_restore.outputs.cache-primary-key }}","path":"node_modules"}')"
+    "$(jq -cS . <<<'{"key":"${{ steps.nm_restore.outputs.cache-primary-key }}","path":"node_modules\nsrc/*/node_modules\n"}')"
 if [ "$(idx 'Install deps for lint')" -lt "$(idx 'Save node_modules')" ] && [ "$(idx 'Save node_modules')" -lt "$(idx 'Run lint')" ]; then
     ok "node_modules is saved after the install and before lint"
 else fail "node_modules is saved after the install and before lint"; fi
