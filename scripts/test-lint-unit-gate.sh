@@ -95,6 +95,7 @@ else
         plan novatalks.core "$t" "" "$ON_ENGINE"
     done
     plan nova.botflow build "npm test" ""
+    plan novatalks.flowrunner build "npm test -- --maxWorkers=2" ""
     plan novatalks.ui build "" ""
 fi
 
