@@ -17,9 +17,12 @@ fi
 
 # Global cap on concurrently existing dev-00-gh-runner-* Hetzner servers, across all
 # sizes. Defaults to 10 — the sum of the per-size caps below (4 small + 4 medium +
-# 2 large). Env-overridable by callers. If Hetzner answers resource_limit_exceeded, the
-# hcloud action waits instead of failing; tune this down under the project limit then.
+# 2 large). Env-overridable by callers.
 MAX_TOTAL_RUNNERS="${MAX_TOTAL_RUNNERS:-10}"
+# What the Hetzner project may hold: every server counts, demo hosts and both runner pools.
+# The API does not expose the limit; 10 is where creates got resource_limit_exceeded on
+# 2026-12-24. Raise it here if the project limit is raised.
+HCLOUD_SERVER_LIMIT="${HCLOUD_SERVER_LIMIT:-10}"
 
 # Tag pushes carry no branch in GITHUB_REF, but the event payload does — and the build
 # workflow already derives SHORT_REF_NAME from the same field, so sizing and scanning
@@ -156,6 +159,11 @@ if [ "$RUNNER_POOL" = "e2e" ]; then
     MAX_TOTAL_RUNNERS="${MAX_E2E_RUNNERS:-4}"
 fi
 
+# Create-lock lifetime, 20 min: longer than the slowest decision-to-create wait (1000 s,
+# 2026-12-14..24; 37 of 77 were over the old 60 s, and the small pool reached 7 VMs at a
+# cap of 4), and no longer than the watchdog's 20 min grace before it may delete a VM.
+RUNNER_LOCK_TTL_SECONDS="${RUNNER_LOCK_TTL_SECONDS:-1200}"
+
 DELAY=$((RANDOM % 10))
 
 echo "Sleep $DELAY sec (0-9) to avoid runner race..."
@@ -235,7 +243,7 @@ wait_queue() {
     if [ "$TOTAL_SIZE" -gt 0 ]; then
         echo "::notice::Runner wait queue: $reason. $TOTAL_SIZE active $REQUIRED_SIZE runner VM(s) exist; the job starts once one frees up."
     elif [ "$tone" = "notice" ]; then
-        echo "::notice::Runner wait queue: $reason. If that creation succeeds, its runner picks this job up; otherwise the next trigger after lock expiry (max ${RUNNER_LOCK_TTL_SECONDS:-60}s) creates one."
+        echo "::notice::Runner wait queue: $reason. If that creation succeeds, its runner picks this job up; otherwise the next trigger after lock expiry (max ${RUNNER_LOCK_TTL_SECONDS}s) creates one."
     else
         echo "::warning::Runner wait queue starvation risk: $reason, and no active $REQUIRED_SIZE runner VM exists. This job waits until another trigger creates one, or until the job timeout."
     fi
@@ -353,11 +361,22 @@ if [ "$TOTAL_ALL" -ge "$MAX_TOTAL_RUNNERS" ]; then
     exit 0
 fi
 
+# A create against a full project retries for up to an hour in one of nova-arc's three pods,
+# which delays every other bootstrap. Wait on the size's own VMs when it has any. With none,
+# still create: the retry takes the first server slot that frees up, a queue never would.
+PROJECT_SERVERS=$(echo "$HETZNER_RESPONSE" | jq '.servers | length')
+if [ "$PROJECT_SERVERS" -ge "$HCLOUD_SERVER_LIMIT" ] && [ "$TOTAL_SIZE" -gt 0 ]; then
+    echo "Hetzner project full ($PROJECT_SERVERS/$HCLOUD_SERVER_LIMIT servers) → wait queue"
+    wait_queue "Hetzner project full ($PROJECT_SERVERS/$HCLOUD_SERVER_LIMIT servers of any kind)"
+    exit 0
+fi
+
 # --- Create lock --------------------------------------------------------------------
-# The create decision here and the actual VM creation in the caller are seconds apart,
-# and a new VM only becomes visible to the per-size count once Hetzner lists it. Two
+# The create decision here and the actual VM creation in the caller can be minutes apart
+# (the create job queues for a nova-arc pod), and a new VM only becomes visible to the
+# per-size count once Hetzner lists it. Two
 # concurrent triggers can therefore both see room in the pool and both create
-# (check-then-act race). A short-TTL lock closes that window.
+# (check-then-act race). A TTL lock closes that window.
 #
 # The lock is a Hetzner placement group named runner-create-lock-<size>-<slot>: placement
 # group names are unique per project, so POST /placement_groups is atomic (a
@@ -373,7 +392,6 @@ fi
 # counts, and the next trigger for that size clears the stale group. Every failure of
 # the lock machinery itself fails OPEN (proceed without the lock, with a ::warning::):
 # an API problem must degrade to the small race window, never block all creation.
-RUNNER_LOCK_TTL_SECONDS="${RUNNER_LOCK_TTL_SECONDS:-60}"
 # One lock per slot: runner-create-lock-<size>-<k> guards the k-th VM of a size. A run
 # starts at the slot after the VMs Hetzner already lists and moves up while slots are
 # held, so runs that start together each create a VM up to the cap instead of all but

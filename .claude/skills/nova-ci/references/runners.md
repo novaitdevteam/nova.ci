@@ -89,9 +89,9 @@ so a branch named `NC2-123-fix-test-timeout` never provisions a large VM.
 The global cap counts every `dev-00-gh-runner-*` Hetzner server in any status, across sizes
 (the E2E pool counts only its own). `medium` and `large` are independent, so unit-test and
 integration-test runs never contend; trunk and `scan*`/`apiscan*` builds do share `medium`
-with unit-test runs — the cost of the DAST sizing branch. The Hetzner project limit must
-cover the global cap plus the project's other servers; on `resource_limit_exceeded` the
-caps come down, not up.
+with unit-test runs — the cost of the DAST sizing branch. The Hetzner project holds 10
+servers and two are demo hosts, so the caps (10 build + 4 E2E) add up to more than fits:
+`HCLOUD_SERVER_LIMIT` is what bounds them together.
 
 ## Reuse and counting
 
@@ -121,7 +121,7 @@ visible to the per-size count while it is being created).
   no extra credentials, no GitHub permissions. GitHub-ref lock variants all failed on token
   scope; SSH-key objects were rejected because creating one emails account notifications.
 - The group's `epoch` label is the acquisition time. Younger than `RUNNER_LOCK_TTL_SECONDS`
-  (60) → next slot; every slot below the cap held → wait queue with `::notice::`. Older,
+  (1200: creates start up to 1000 s after the decision) → next slot; every slot below the cap held → wait queue with `::notice::`. Older,
   far-future or unreadable → stale, deleted and re-acquired. Nobody releases a lock; TTL
   expiry hands the guard back to the per-size count.
 - **Fails open**: any lock-machinery error emits `::warning::` and creates without the lock.
@@ -146,6 +146,8 @@ visible to the per-size count while it is being created).
   action fails afterwards (hcloud#6; before it, the action waited 5 min for a vanished server
   and the build fell back to `nova-arc`).
 - `resource_limit_exceeded` (the project's server limit): never moves, keeps waiting.
+  The script checks `HCLOUD_SERVER_LIMIT` (10, every server in the project) first: at the
+  limit it waits on the size's own VMs, and creates only when the size has none.
 - The VM boots Hetzner's `ubuntu-24.04` and installs the latest runner agent each boot.
 
 ## The E2E pool

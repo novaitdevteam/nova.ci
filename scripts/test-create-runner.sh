@@ -569,6 +569,39 @@ runner_name=<generated>
 runner_labels=small
 runner_need=true'
 
+# The caller's create job queues for a nova-arc pod before it creates anything: 37 of 77
+# started over 60 s after the decision, the slowest 1000 s (2026-12-14..24). The lock must
+# outlive that, or later runs still count no VM and overshoot the cap (7 smalls on 12-24).
+SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) \
+SHIM_PG_GET="{\"placement_groups\":[{\"id\":7,\"labels\":{\"epoch\":\"$(($(date +%s) - 1000))\"}}]}" \
+check "a create still queued after 1000 s keeps its slot" \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_need=false
+runner_labels=small'
+
+# The Hetzner project holds 10 servers of any kind, the two demo hosts included.
+SHIM_SERVERS=$(servers demo-1:cx33:running demo-2:cx43:running \
+    dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cx33:running dev-00-gh-runner-c:cx33:running \
+    dev-00-gh-runner-d:cx43:running dev-00-gh-runner-e:cx43:running \
+    dev-00-gh-runner-f:cx53:running dev-00-gh-runner-e2e-1:cx33:running dev-00-gh-runner-e2e-2:cx33:running) \
+SHIM_RUNNERS=$(runners) \
+check "project full, size has VMs: waits for one instead of holding a create job" \
+    refs/tags/build-NC2-1 novatalks.ui \
+    'runner_need=false
+runner_labels=small'
+
+SHIM_SERVERS=$(servers demo-1:cx33:running demo-2:cx43:running \
+    dev-00-gh-runner-a:cx33:running dev-00-gh-runner-b:cx33:running dev-00-gh-runner-c:cx33:running \
+    dev-00-gh-runner-d:cx33:running dev-00-gh-runner-e:cx53:running \
+    dev-00-gh-runner-e2e-1:cx33:running dev-00-gh-runner-e2e-2:cx33:running dev-00-gh-runner-e2e-3:cx33:running) \
+SHIM_RUNNERS=$(runners) \
+check "project full, size has no VM: still creates, the action retries until a server goes" \
+    refs/tags/scan-NC2-1 novatalks.core \
+    'runner_size=cx43
+runner_name=<generated>
+runner_labels=medium
+runner_need=true'
+
 SHIM_SERVERS=$(servers) SHIM_RUNNERS=$(runners) SHIM_PG_GET_CODE=500 \
 check "fails open when the lock API breaks" \
     refs/tags/build-NC2-1 novatalks.ui \
