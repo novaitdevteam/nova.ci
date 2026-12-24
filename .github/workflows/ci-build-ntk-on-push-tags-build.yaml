@@ -268,12 +268,17 @@ jobs:
       # package.json is in the key so a dependency edit without a lockfile update still
       # reaches `npm ci` and fails its sync check, and a changed root postinstall cannot
       # restore a tree it never produced.
+      # `src/*/node_modules`: npm puts a dependency of a local `file:` package there when the root
+      # has another version of it (botflow's redis). Without it a hit skips the install and the
+      # package fails with "Cannot find module".
       - name: Restore node_modules
         id: nm_restore
         if: ${{ steps.lint_plan.outputs.install_command == 'npm ci' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules
+          path: |
+            node_modules
+            src/*/node_modules
           key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}
 
       - name: Install deps for lint
@@ -292,7 +297,9 @@ jobs:
           && steps.nm_restore.outputs.cache-hit != 'true' && steps.lint_install.outcome == 'success' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules
+          path: |
+            node_modules
+            src/*/node_modules
           key: ${{ steps.nm_restore.outputs.cache-primary-key }}
 
       - name: Run lint
