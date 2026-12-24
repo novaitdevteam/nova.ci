@@ -31,6 +31,8 @@ A cache hit leaves the same tree as `npm ci`.
 
 `Restore node_modules` and `Save node_modules` take the same two paths. `actions/cache` includes the paths in the version
 of an entry, so the entries saved so far no longer match and nothing has to be deleted; each branch installs once more.
+The key also hashes `src/*/package.json`: a dependency edit in a local package without a lockfile update must reach `npm ci`
+and fail there, as an edit of the root `package.json` does.
 In a repository without `src/*/node_modules` the pattern matches nothing and the entry stays as it was.
 
 ## Limits
