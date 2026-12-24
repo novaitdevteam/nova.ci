@@ -2,7 +2,7 @@
      width="1200" height="368" viewBox="0 0 1200 368"
      role="img" aria-labelledby="runTitle runDesc">
   <title id="runTitle">How a run gets a self-hosted runner</title>
-  <desc id="runDesc">Before creating a Hetzner VM the script tries to reuse an online idle runner whose VM is still running, then checks the per-size and global caps, then takes a short-TTL create lock. It either creates a runner or sends the run to the wait queue. Runner size is derived from the tag for novatalks.core only.</desc>
+  <desc id="runDesc">Before creating a Hetzner VM the script tries to reuse an online idle runner whose VM is still running, then checks the per-size and global caps, then takes a TTL create lock. It either creates a runner or sends the run to the wait queue. Runner size is derived from the tag for novatalks.core only.</desc>
 
   <rect width="1200" height="368" rx="20" fill="#0B0E11"/>
 
@@ -24,8 +24,8 @@
     <g id="stage-caps">
       <rect x="328" y="88" width="250" height="142" rx="12" fill="#14181D" stroke="#2A3138" stroke-width="1.5"/>
       <text x="352" y="130" font-size="21" fill="#F4F6F8">2 · caps</text>
-      <text x="352" y="166" font-size="18" fill="#8B96A2">medium 4 · small 2</text>
-      <text x="352" y="194" font-size="18" fill="#8B96A2">large 2 · total 8</text>
+      <text x="352" y="166" font-size="18" fill="#8B96A2">medium 4 · small 4</text>
+      <text x="352" y="194" font-size="18" fill="#8B96A2">large 2 · total 10</text>
     </g>
 
     <!-- 3 lock -->
@@ -33,7 +33,7 @@
       <rect x="608" y="88" width="250" height="142" rx="12" fill="#14181D" stroke="#2A3138" stroke-width="1.5"/>
       <text x="632" y="130" font-size="21" fill="#F4F6F8">3 · create lock</text>
       <text x="632" y="166" font-size="18" fill="#8B96A2">hetzner placement</text>
-      <text x="632" y="194" font-size="18" fill="#8B96A2">group, TTL 60s</text>
+      <text x="632" y="194" font-size="18" fill="#8B96A2">group, TTL 20 min</text>
     </g>
 
     <!-- outcomes -->

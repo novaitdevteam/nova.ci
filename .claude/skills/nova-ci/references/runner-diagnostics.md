@@ -22,7 +22,7 @@ branch the script took:
 | `Using existing runner: <label>` | reused an idle runner | the build should start in seconds; if not, the runner went busy or offline right after (reuse is a label, not a reservation) |
 | `::notice::Runner wait queue: global cap reached (N/10 …)` | every `dev-00-gh-runner-*` slot is taken across sizes | wait; it frees as builds finish |
 | `::notice::… per-size cap reached (N/4 small servers)` | that size is full | wait; the job starts when one of those N frees |
-| `::notice::… other runs took every free <size> create slot moments ago` | per-slot create locks held (another trigger is creating) | wait; the winner's runner picks the job up, else the next trigger after ≤ 60 s creates one |
+| `::notice::… other runs took every free <size> create slot moments ago` | per-slot create locks held (another trigger is creating) | wait; the winner's runner picks the job up, else the next trigger after ≤ 20 min creates one |
 | `::warning::Runner wait queue starvation risk …` | a cap or lock sent it to wait while **no** VM of that size is active | nothing may come; check step 2 |
 | `::warning::Create lock … failed …; creating without lock` | lock machinery failed open | harmless alone; at worst two VMs |
 | `::error::Hetzner API …` / `::error::GitHub API …` | API or parse failure; the script stopped | `runner_labels` is empty → the build falls back to `self-hosted` (ARC `nova-arc`) |
@@ -82,8 +82,8 @@ Read them together:
   it is a Hetzner shortage: wait. After 360 attempts it fails and the build falls back to
   `nova-arc`.
 - `resource_limit_exceeded` — the project's server limit. The action does not move. The
-  limit must cover `MAX_TOTAL_RUNNERS` (10) plus the project's other servers; the remedy is
-  the Hetzner Console (admin) or lower caps (a nova.ci PR).
+  create goes through once any server is deleted, so wait. The script avoids this state
+  through `HCLOUD_SERVER_LIMIT` (10); it still happens when the size has no VM at all.
 
 A build that fell back to `nova-arc` runs in a pod (1 CPU / 2 Gi request, 3 CPU / 6 Gi
 limit) on a cluster shared with the labs: slower, and `nova-arc` has three pods at most, so
