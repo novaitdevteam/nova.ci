@@ -25,6 +25,7 @@ Loaded when Claude Code reads a matching file; Codex and humans read it from the
 
 **Bootstrap (`ci-bootstrap`, ARC)**
 
+- **The caller's switcher job runs on `if: ${{ !cancelled() }}`, never `always()`.** With `always()`, a run cancelled while `find-runner` was queued still built on `nova-arc`, `build-image` included. It cannot be fixed here: a probe on 2026-12-24 showed that `!cancelled()` on a job inside the called switcher does not stop it. The fallback is unaffected, because a failed or skipped `create-runner` is not a cancelled run.
 - **Keep the callers' bootstrap jobs (`find-runner`, `create-runner`) on `runs-on: ci-bootstrap`, never `ubuntu-latest`.**
   - `ci-bootstrap` is the in-cluster ARC scale set `nova-arc` (`gha-runner-scale-set` 0.14.2 on `dev-01-dev`; values in `infra/arc/`).
   - On `ubuntu-latest` these were the organisation's last GitHub-hosted jobs, at a one-minute minimum each. When the minutes ran out on 2026-09-28, nothing in the organisation started.

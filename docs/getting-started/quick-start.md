@@ -11,13 +11,15 @@
     name: CI Build Trigger Switcher
     uses: novaitdevteam/nova.ci/.github/workflows/ci-build-trigger-switcher.yaml@main
     secrets: inherit
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [find-runner, create-runner]
     with:
       runner_labels: ${{ (needs.find-runner.outputs.runner_need != 'true' || needs.create-runner.result == 'success') && needs.find-runner.outputs.runner_labels || '' }}
 ```
 
 The `runner_labels` expression is the fallback chain: a Hetzner runner when one is reused, created or being waited for at the cap; the in-cluster `self-hosted` pool only when `find-runner` failed or the VM it asked for was not created. Without the `create-runner.result` check, a failed create still passed the size label, and the build queued for a VM that never came, until GitHub's timeout. Keep the `&& … || ''` order: `cond && '' || x` always yields `x`, because an empty string is false.
+
+Keep `!cancelled()` on the switcher job, not `always()`. It still runs the build when `create-runner` failed or was skipped, but not in a cancelled run. With `always()`, a run cancelled while it waited for a runner went on to build on the in-cluster pool (flowrunner, 2026-12-24). The same condition inside nova.ci's switcher does not help: its jobs still ran in a cancelled run.
 
 <details>
 <summary>Full caller workflow</summary>
@@ -72,7 +74,7 @@ jobs:
     name: CI Build Trigger Switcher
     uses: novaitdevteam/nova.ci/.github/workflows/ci-build-trigger-switcher.yaml@main
     secrets: inherit
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [find-runner, create-runner]
     with:
       runner_labels: ${{ (needs.find-runner.outputs.runner_need != 'true' || needs.create-runner.result == 'success') && needs.find-runner.outputs.runner_labels || '' }}
