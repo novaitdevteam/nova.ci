@@ -63,7 +63,7 @@ skip **list**: an unknown target runs the tests rather than silently losing them
 
 - **Build workflow, `npm ci` installs** (core, ui, botflow, rag, dialer and the three chat
   connectors): `Restore node_modules` on an exact key — OS, arch, Node version, hash of the
-  lockfile **and** `package.json`, no `restore-keys` — and `Save node_modules` right after a
+  lockfile **and** `package.json` (root and `src/*`), no `restore-keys` — and `Save node_modules` right after a
   fresh install, before lint or tests write into it. The paths are `node_modules` and
   `src/*/node_modules` (nested installs of local `file:` packages, botflow's `redis`). For these, `setup-node` runs
   **without** `cache: npm`: never both (core's Actions cache was at 8.2 of 10 GB on

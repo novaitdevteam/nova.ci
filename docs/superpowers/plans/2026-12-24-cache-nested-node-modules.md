@@ -12,7 +12,8 @@
 
 ## Global Constraints
 
-- The key, the conditions and the order of the steps do not change; no `restore-keys`.
+- The conditions and the order of the steps do not change; no `restore-keys`. The key only gains `src/*/package.json`
+  (found in review): a dependency edit in a local package must reach `npm ci`, as one in the root does.
 - The paths of the two steps are identical, otherwise a saved entry is never found.
 
 ## Review Focus

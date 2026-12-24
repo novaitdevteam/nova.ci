@@ -279,7 +279,7 @@ jobs:
           path: |
             node_modules
             src/*/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json', 'src/*/package.json') }}
 
       - name: Install deps for lint
         timeout-minutes: 15

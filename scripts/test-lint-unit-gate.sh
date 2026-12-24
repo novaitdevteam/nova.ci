@@ -193,7 +193,7 @@ nm_with="$(step 'Restore node_modules' with)"
 # npm installs a dependency of a local `file:` package next to that package when the root has
 # another version of it (botflow's redis), so the root directory alone is not the install.
 nm_want="$(cat <<'JSON'
-{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json') }}","path":"node_modules\nsrc/*/node_modules\n"}
+{"key":"node-modules-${{ runner.os }}-${{ runner.arch }}-node${{ steps.setup_node.outputs.node-version }}-${{ hashFiles(steps.lint_plan.outputs.cache_dependency_path, 'package.json', 'src/*/package.json') }}","path":"node_modules\nsrc/*/node_modules\n"}
 JSON
 )"
 expect "node_modules key: exact lockfile + package.json hash and Node version, no restore-keys" \
