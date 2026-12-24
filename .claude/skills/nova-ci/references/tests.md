@@ -48,7 +48,7 @@ product repository's `package.json`, not that its name is literal.
 | Repository | Lint | Unit |
 | --- | --- | --- |
 | `novatalks.core` | per target: `build-engine` / `build-reporting` eslint over the app + `libs/`, else `npm run lint`; `NODE_OPTIONS=--max-old-space-size=4096` | `npm run test:unit`, **engine builds only** (below) |
-| `novatalks.flowrunner` | **none** — no eslint config and no `lint` script, so an arm with no command rather than the generic yarn+eslint fallback, which would red every build on the missing config | its own `npm test`, after `npm ci` **and** `DATABASE_URL=<stub> npx prisma generate` — its specs import `PrismaService`, `@prisma/client` throws on import before generate, and `prisma.config.ts` will not load without that variable |
+| `novatalks.flowrunner` | **none** — no eslint config and no `lint` script, so an arm with no command rather than the generic yarn+eslint fallback, which would red every build on the missing config | its own `npm test -- --maxWorkers=2` (the cap keeps a fallback run inside a `nova-arc` pod's memory), after `npm ci` **and** `DATABASE_URL=<stub> npx prisma generate` — its specs import `PrismaService`, `@prisma/client` throws on import before generate, and `prisma.config.ts` will not load without that variable |
 | `nova.botflow` | `npm run lint` | its own `npm test` (Node's built-in `node --test` over its contract tests, no network or services) after a plain `npm ci` |
 | `novatalks.rag` | `npm run lint` | its own `npm test` (`jest --selectProjects unit`, no database or network) after `npm ci` |
 | everything else | the repository's own arm (ui, dialer, the three chat connectors, uspacy) or the fallback eslint bootstrap | no-op, `⏭️ n/a` |

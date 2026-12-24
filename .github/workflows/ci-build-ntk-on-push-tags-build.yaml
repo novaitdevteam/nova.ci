@@ -214,8 +214,10 @@ jobs:
               # generate never connects with.
               set_output install_command "npm ci
           DATABASE_URL=postgresql://stub:stub@localhost:5432/stub npx prisma generate"
-              set_output unit_test_command "npm test"
-              selected_unit_cmd="npm test"
+              # In a nova-arc pod jest counts the node's 10 CPUs, not the pod's 3, and its 9
+              # workers hung at the 6 Gi limit until the job died (2026-12-22, 12-24).
+              set_output unit_test_command "npm test -- --maxWorkers=2"
+              selected_unit_cmd="npm test -- --maxWorkers=2"
               ;;
             nova.botflow|novatalks.rag)
               # Each repository's own `npm test`, no network, no services: Node's built-in
