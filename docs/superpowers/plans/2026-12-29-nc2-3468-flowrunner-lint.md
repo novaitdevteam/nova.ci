@@ -8,4 +8,4 @@
 - [x] The arm in `Resolve lint plan`
 - [x] `docs/pipeline/build-pipeline.md`, `.claude/rules/dispatch-build-test.md`, both skill mirrors
 - [x] `./scripts/validate.sh`
-- [ ] Reviews, pull request
+- [x] Reviews, pull request

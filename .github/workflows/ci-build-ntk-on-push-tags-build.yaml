@@ -321,8 +321,9 @@ jobs:
 
       # The unit half runs whatever lint did (!cancelled()). It reuses lint's install when
       # both plans name the same command and that install succeeded or node_modules was
-      # restored (core, botflow, rag: npm ci), and installs on its own otherwise
-      # (flowrunner's prisma generate, or a lint install that failed).
+      # restored (core, botflow, rag: npm ci; flowrunner: npm ci + prisma generate), and
+      # installs on its own otherwise (a flowrunner commit with no lint script, or a lint
+      # install that failed).
       - name: Install deps for unit tests
         timeout-minutes: 15
         id: unit_install
