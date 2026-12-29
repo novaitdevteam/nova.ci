@@ -43,7 +43,7 @@ For `novatalks.core`, linting is targeted by build target:
 
 `novatalks.core` lint also uses `NODE_OPTIONS=--max-old-space-size=4096`. Other repository-specific lint strategies live inside the build workflow; repositories without one use the fallback eslint bootstrap path.
 
-`novatalks.flowrunner` is the one repository with **no linter at all** — no eslint config and no `lint` script (its own `CLAUDE.md` says so). Its lint plan therefore resolves to no command, and the lint half is a no-op reported as `⏭️ n/a (no lint configured)`, never `✅`: a green tick for zero checks is the same guard-that-measures-nothing the unit gate already refuses. It cannot use the fallback bootstrap path either — `npx eslint` with no config file fails outright, which would red every build for a repository that never asked to be linted.
+`novatalks.flowrunner` runs `npm run lint` when the commit's `package.json` has a `lint` script. Commits from before its linter (NC2-3468: old branches and tags) have none, so their plan resolves to no command and the lint half reports `⏭️ n/a (no lint configured)`, never `✅`: a green tick for zero checks is the same guard-that-measures-nothing the unit gate already refuses. The lint is type-aware and its install is the unit plan's own, `npm ci` **and** `npx prisma generate`, run once for both. Without the generated client Prisma calls have no type, and the lost-`await` rules skip them silently.
 
 ## Dockerfile selection
 

@@ -137,12 +137,17 @@ jobs:
               set_output lint_command "npm run eslint"
               ;;
             novatalks.flowrunner)
-              # No linter exists in that repository at all (its own CLAUDE.md: "No
-              # lint/format script is configured"), so there is nothing to run and the
-              # generic fallback below would red every build on a missing eslint config.
-              # An empty command reports "n/a", never a green tick for zero checks --
-              # same rule as the unit gate.
+              # Its linter came with NC2-3468. A commit from before it has no `lint` script:
+              # the command stays empty and reports "n/a", never a green tick for zero checks
+              # nor a red one for a missing script.
               strategy="novatalks.flowrunner"
+              if grep -qs '"lint":' package.json; then
+                # Same install as the unit plan, so it runs once. The generate is needed here
+                # too: without the client Prisma calls are untyped and the promise rules skip them.
+                set_output install_command "npm ci
+          DATABASE_URL=postgresql://stub:stub@localhost:5432/stub npx prisma generate"
+                set_output lint_command "npm run lint"
+              fi
               ;;
             *)
               strategy="other"

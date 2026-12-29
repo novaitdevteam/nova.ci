@@ -224,6 +224,23 @@ done
 if [ "$nm_n" -ge 7 ] && [ -z "$nm_bad" ]; then ok "all $nm_n npm ci lint plans name a lockfile for the node_modules key"
 else fail "every npm ci lint plan names a lockfile for the node_modules key" "npm ci plans: $nm_n, without a lockfile:$nm_bad"; fi
 
+# flowrunner got its linter late: a commit without a `lint` script (an old branch or tag)
+# must read n/a, one with it must lint. Its lint is type-aware, so the plan installs exactly
+# what the unit plan does (npm ci + prisma generate); an equal command also runs only once.
+: > "$WORK/out"
+REPO_NAME=novatalks.flowrunner BUILD_TARGET=build GITHUB_OUTPUT="$WORK/out" bash "$WORK/plan.sh" > /dev/null 2>&1
+fr_install="$(last install_command)"
+flowrunner_lint() { # flowrunner_lint <name> <package.json> <want lint_command> <want install_command>
+    mkdir -p "$WORK/repo"; printf '%s\n' "$2" > "$WORK/repo/package.json"; : > "$WORK/out"
+    (cd "$WORK/repo" && REPO_NAME=novatalks.flowrunner REF_NAME=build GITHUB_OUTPUT="$WORK/out" bash "$WORK/lint.sh") > /dev/null 2>&1
+    expect "$1" "$(last lint_command)|$(last install_command)" "$3|$4"
+}
+flowrunner_lint "flowrunner with a lint script lints after the unit plan's install" \
+    '{"scripts":{"lint":"eslint ."}}' "npm run lint" "$fr_install"
+flowrunner_lint "flowrunner without a lint script is n/a" '{"scripts":{"test":"jest"}}' "" ""
+if [[ "$fr_install" == *"prisma generate"* ]]; then ok "flowrunner's install generates the Prisma client"
+else fail "flowrunner's install generates the Prisma client" "install: $fr_install"; fi
+
 # Jest's transform cache: a fresh VM ran core's unit suite in 64 s, a warm one in 30 s.
 expect "Locate jest cache has id jest_dir" "$(step 'Locate jest cache' id)" "jest_dir"
 expect "Locate jest cache runs only where unit tests will" "$(step 'Locate jest cache' if | norm)" \
